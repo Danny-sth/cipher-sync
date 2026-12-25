@@ -242,22 +242,28 @@ Read [who has the key](#who-has-the-key) first: while access is on, your server 
 notes. Turn it on only for a server you trust.
 
 1. In the plugin's settings, under **AI access**, turn on **AI access to the notes** and confirm.
-2. A window opens with the **address**, the **token** and a ready **configuration**. **Connect**
-   opens it again later.
+2. A window opens with the **connection link**, one line with the address and the token in it, and
+   a ready **configuration**. **Connect** opens it again later.
 3. Turn it on on every device you use: after a restart of the server any one of them brings
    the key back.
 
 ### Connect an agent
 
-There is nothing to install. In Claude Code:
+There is nothing to install. [Duq](https://github.com/duq-ecosystem/duq) connects by the link: paste
+it into the chat, and Duq answers with the tools it got. The link looks like this:
+
+```
+https://your-domain/mcp#token=YOUR-TOKEN
+```
+
+Claude Code takes the two parts of it:
 
 ```bash
 claude mcp add --transport http vault https://your-domain/mcp --header "Authorization: Bearer YOUR-TOKEN"
 ```
 
-Any other agent that takes MCP servers by address (OpenClaw, Codex, Antigravity,
-[Duq](https://github.com/duq-ecosystem/duq), Hermes and others) needs the same two values, in its own
-configuration format:
+Any other agent that takes MCP servers by address (OpenClaw, Codex, Antigravity, Hermes
+and others) needs the same two values, in its own configuration format, which the plugin copies ready:
 
 ```json
 {
@@ -292,7 +298,7 @@ as above, and remove the program (`npm uninstall -g cipher-sync-mcp`) together w
 
 ### What to keep in mind
 
-- **The token opens every note while access is on.** Keep it like a password. To replace it, put a
+- **The token, and so the link, opens every note while access is on.** Keep it like a password. To replace it, put a
   new `VAULT_SYNC_MCP_TOKEN` into the server's settings and restart the server.
 - **Nothing readable is written down.** The server decrypts a note for the length of one call. A
   search builds its index in memory and drops it with the answer. Swap and core dumps are off for the

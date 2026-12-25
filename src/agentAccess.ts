@@ -48,6 +48,14 @@ async function giveKey(api: SyncApiClient, cipher: VaultCipher, enable: boolean)
   }
 }
 
+/**
+ * All an agent needs to connect, in one line: the address and, after `#`, the token. That part of an address is
+ * never sent to a server, so a link that is opened by mistake gives the token to nobody.
+ */
+export function connectionLink(serverUrl: string, token: string): string {
+  return `${mcpUrl(serverUrl) ?? ''}#token=${encodeURIComponent(token)}`;
+}
+
 /** The entry for an agent's MCP configuration, in the format most agents share. */
 export function agentConfig(serverUrl: string, token: string): string {
   const server = { type: 'http', url: mcpUrl(serverUrl), headers: { Authorization: `Bearer ${token}` } };
