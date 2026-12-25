@@ -126,7 +126,9 @@ class AgentAccessTest {
     void answersNobodyWithoutTheRightToken() throws Exception {
         open(KEY, true);
         for (String token : new String[]{null, "", SYNC_TOKEN, MCP_TOKEN + "x"}) {
-            assertThat(rpc("tools/list", Map.of(), token).statusCode()).as("mcp with " + token).isEqualTo(401);
+            HttpResponse<String> refused = rpc("tools/list", Map.of(), token);
+            assertThat(refused.statusCode()).as("mcp with " + token).isEqualTo(401);
+            assertThat(refused.headers().firstValue("WWW-Authenticate")).hasValue("Bearer");
         }
         for (String token : new String[]{null, "", MCP_TOKEN}) {
             assertThat(send("PUT", "/api/agent-access?enable=true", KEY, token).statusCode()).isEqualTo(401);
