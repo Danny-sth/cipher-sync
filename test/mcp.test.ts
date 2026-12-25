@@ -148,6 +148,18 @@ describe('мост MCP: заметки', () => {
     expect(await vault.list('', 1)).toEqual(['Work/3.md', 'Daily/2.md']);
   });
 
+  it('обзор считает заметки в каждой папке вместе с вложенными', async () => {
+    for (const path of ['Корень.md', 'Работа/1.md', 'Работа/БФ/2.md', 'Работа/БФ/схема.png']) await vault.write(path, utf8('a'));
+
+    expect(await vault.folders()).toEqual([
+      { folder: '/', notes: 3, other: 1 },
+      { folder: 'Работа/', notes: 2, other: 1 },
+      { folder: 'Работа/БФ/', notes: 1, other: 1 },
+    ]);
+    expect(await vault.folders('Работа/БФ/')).toContainEqual({ folder: 'Работа/БФ/', notes: 1, other: 1 });
+    expect(await vault.folders('Нет/')).toEqual([]);
+  });
+
   it('поиск находит по словам без учёта регистра, диакритики и письменности', async () => {
     await vault.write('People/Author.md', utf8('Now lives in São Paulo.\nLikes tea.'));
     await vault.write('Other.md', utf8('nothing here'));

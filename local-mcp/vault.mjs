@@ -179,6 +179,20 @@ export function createVault({ key, call, versions }) {
       return listPaths(prefix, sinceMs);
     },
 
+    /** Every folder with the number of files in it, those of its subfolders included; "/" is the whole vault. */
+    async folders(prefix = '') {
+      const counts = new Map();
+      for (const path of await listPaths(prefix)) {
+        const parents = path.split('/').slice(0, -1);
+        for (const folder of ['/', ...parents.map((_, i) => parents.slice(0, i + 1).join('/') + '/')]) {
+          const count = counts.get(folder) ?? { notes: 0, other: 0 };
+          count[path.endsWith('.md') ? 'notes' : 'other']++;
+          counts.set(folder, count);
+        }
+      }
+      return [...counts].map(([folder, count]) => ({ folder, ...count })).sort((a, b) => a.folder.localeCompare(b.folder));
+    },
+
     /** Up to 40 lines of "path: matching line", best notes first. */
     async search(query, prefix = '') {
       const words = wordsOf(query);

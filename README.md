@@ -272,9 +272,9 @@ The four values can also be given one by one, as before connection keys:
 
 | Tool | What it does |
 |---|---|
-| `vault_list` | Lists note paths, by folder prefix, or only those changed since a moment |
+| `vault_list` | Lists note paths, by folder prefix, or only those changed since a moment; or the folders with the number of notes in each |
 | `vault_search` | Searches notes by words, ignoring case, accents and Latin or Cyrillic spelling |
-| `vault_read` | Reads a note |
+| `vault_read` | Reads a note, whole or by lines |
 | `vault_write` | Creates or overwrites a note |
 | `vault_edit` | Replaces an exact fragment and leaves the rest of the note untouched |
 | `vault_append` | Adds text to the end of a note |

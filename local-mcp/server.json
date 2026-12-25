@@ -3,7 +3,7 @@
   "name": "io.github.Danny-sth/cipher-sync-mcp",
   "title": "Cipher Sync",
   "description": "Your end-to-end encrypted Obsidian vault for AI agents. Needs your own Cipher Sync server.",
-  "version": "3.8.0",
+  "version": "3.8.1",
   "websiteUrl": "https://github.com/Danny-sth/cipher-sync#give-ai-agents-access-to-the-vault",
   "repository": {
     "url": "https://github.com/Danny-sth/cipher-sync",
@@ -14,7 +14,7 @@
     {
       "registryType": "npm",
       "identifier": "cipher-sync-mcp",
-      "version": "3.8.0",
+      "version": "3.8.1",
       "transport": {
         "type": "stdio"
       },
