@@ -163,7 +163,7 @@ the plugin stops the sync instead of treating the vault as empty.
 |---|---|---|
 | Someone with the server's disk or backups | Count files, see sizes, the shape of the folder tree and when files change | Read content, file names or folder names |
 | Someone on the network | Same as above, if there is no TLS in front of the server | Read or forge files: every blob is authenticated |
-| A malicious server | Withhold files, serve an old version, delete what it stores | Read anything, or swap one file's content for another's: the path is authenticated with the content |
+| A malicious server | Withhold new updates or drop stored blobs | Read anything, swap one file's content for another's (path is AAD), silently roll a file back (signed version stamps), or forge user deletions past the safety valve (signed deletion proofs) |
 | Someone with one of your devices | Everything. The device holds the key | — |
 
 The cryptography has not had an independent audit. What you can check yourself:
@@ -179,7 +179,7 @@ Found a problem? See [SECURITY.md](SECURITY.md).
 Everything in the vault, including the configuration folder, except:
 
 - the workspace layout (`workspace.json`, `workspace-mobile.json`) and local caches;
-- this plugin's own folder. The plugin never updates itself, and its settings hold your token and passphrase;
+- this plugin's own folder (secrets live in Obsidian's OS keychain, not in `data.json`), and other plugins' executable files (`main.js`, `manifest.json`, `styles.css`) unless **Sync plugin code** is turned on;
 - the trash (`.trash`), `.git`, `node_modules` and temporary files.
 
 ## Give AI agents access to the vault
@@ -188,10 +188,23 @@ Most ways to connect an agent to Obsidian need Obsidian running on the same comp
 folder of plaintext notes on the machine where the agent lives. Here the vault is already on
 your server, encrypted, and reachable at any time, so an agent connects to the server.
 
-```
-agent  ──MCP, stdio──▶  cipher-sync-mcp  ──MCP, HTTPS: ciphertext only──▶  your server
-(OpenClaw, Claude       holds the vault key,                               stores blobs,
- Code, Duq, Hermes…)    encrypts and decrypts                              never decrypts
+```mermaid
+flowchart LR
+    subgraph devices ["Your Devices (Desktop &amp; Mobile)"]
+        obs["Obsidian + Cipher Sync plugin<br/>OS Keychain · WebCrypto AES-256-GCM<br/>signed versions &amp; deletion proofs"]
+    end
+
+    subgraph agents ["Agent Machine (works with Obsidian closed)"]
+        ag["AI Agent<br/>OpenClaw, Claude Code, Codex,<br/>Antigravity, Duq, Hermes"] <-->|"MCP over stdio<br/>plaintext notes"| bridge["cipher-sync-mcp<br/>VAULT_CONNECTION key · local search<br/>anti-rollback state"]
+    end
+
+    subgraph srv ["Your Server (Zero-Knowledge)"]
+        proxy["TLS Reverse Proxy<br/>(Caddy / nginx)"] <--> sync["Cipher Sync Server<br/>Java 21 · Spring Boot · H2"]
+        sync <--> blobs[("Ciphertext Blobs<br/>&amp; Encrypted Base32 Paths<br/>(never holds the key)")]
+    end
+
+    obs <-->|"WSS /ws + HTTPS<br/>ciphertext only"| proxy
+    bridge <-->|"HTTPS /mcp<br/>ciphertext only"| proxy
 ```
 
 `cipher-sync-mcp` is a small MCP server that the agent starts next to itself. It holds the
