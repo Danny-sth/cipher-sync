@@ -31,7 +31,13 @@ const CYR = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ж: 'zh', з
 // in Latin letters, so a query in either script finds a note in the other.
 const fold = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
   .replace(/[а-я]/g, (ch) => (ch in CYR ? CYR[ch] : ch));
-const wordsOf = (s) => fold(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2);
+// Numbers joined by points are one word, such as a version or a date. Words of one or two letters
+// are mostly prepositions and count only in a query of nothing else.
+const wordsOf = (s) => {
+  const words = fold(s).match(/\p{N}+(?:\.\p{N}+)+|[\p{L}\p{N}]+/gu) ?? [];
+  const long = words.filter((w) => w.length > 2);
+  return long.length ? long : words;
+};
 
 function matchLines(plain, words) {
   const scored = [];
@@ -196,7 +202,7 @@ export function createVault({ key, call, versions }) {
     /** Up to 40 lines of "path: matching line", best notes first. */
     async search(query, prefix = '') {
       const words = wordsOf(query);
-      if (!words.length) return [];
+      if (!words.length) throw new Error('the query holds no word to look for');
       const paths = (await listPaths(prefix)).filter((p) => p.endsWith('.md'));
       // The question is a phrase and the note uses its own words, so requiring every word would
       // miss it. Words are weighted instead: a rare query word says more about a note than one

@@ -170,6 +170,16 @@ describe('мост MCP: заметки', () => {
     expect(await vault.search('moskva')).toEqual(['Города.md: Москва и Казань']);
   });
 
+  it('поиск находит номер версии, дату и слово из двух букв', async () => {
+    await vault.write('Log.md', utf8('released 3.7.4 on 10.10.2026'));
+    await vault.write('Other.md', utf8('chapter 3, page 7, line 4'));
+    await vault.write('Работа.md', utf8('проект БФ'));
+    expect(await vault.search('3.7.4')).toEqual(['Log.md: released 3.7.4 on 10.10.2026']);
+    expect(await vault.search('10.10.2026')).toEqual(['Log.md: released 3.7.4 on 10.10.2026']);
+    expect(await vault.search('БФ')).toEqual(['Работа.md: проект БФ']);
+    await expect(vault.search(' ?! ')).rejects.toThrow('no word');
+  });
+
   it('в папку настроек Obsidian мост не пишет и из неё не удаляет', async () => {
     await expect(vault.write('.obsidian/plugins/x/main.js', utf8('evil'))).rejects.toThrow('read-only through this bridge');
     await expect(vault.remove('.obsidian/app.json')).rejects.toThrow('read-only through this bridge');
