@@ -3,7 +3,7 @@
   "name": "io.github.Danny-sth/cipher-sync-mcp",
   "title": "Cipher Sync",
   "description": "Your Obsidian vault for AI agents, through your own Cipher Sync server. Encrypted at rest.",
-  "version": "4.1.0",
+  "version": "4.1.1",
   "websiteUrl": "https://github.com/Danny-sth/cipher-sync#give-ai-agents-access-to-the-vault",
   "repository": {
     "url": "https://github.com/Danny-sth/cipher-sync",
@@ -24,11 +24,11 @@
       "headers": [
         {
           "name": "Authorization",
-          "description": "Bearer and the token. In Obsidian: Settings, Cipher Sync, AI access, Connect, Token. It opens your whole vault: keep it like a password",
+          "description": "Bearer and the token. In Obsidian: Settings, Cipher Sync, AI access, Connect: the end of the connection link, after token=. It opens your whole vault: keep it like a password",
           "value": "Bearer {token}",
           "variables": {
             "token": {
-              "description": "The token from the plugin's settings",
+              "description": "The end of the connection link, after token=",
               "isRequired": true,
               "isSecret": true
             }
