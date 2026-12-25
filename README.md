@@ -25,7 +25,7 @@ writes appears on your devices like an edit of your own.
 
 ## Features
 
-- **Open to your AI agents.** The server speaks MCP: an agent connects by one link that the plugin gives, and reads, searches and edits the notes. Off until you turn it on.
+- **Open to your AI agents.** The server speaks MCP: an agent connects by one link that the plugin gives, and reads, searches and edits the notes. A search takes milliseconds, however large the vault is. Off until you turn it on.
 - **Real-time, both ways.** Changes travel over a WebSocket as you make them, on desktop and mobile.
 - **End-to-end encrypted.** AES-256-GCM on the device, before upload. Content, file names and folder names.
 - **The server cannot read your notes.** The key is made on your devices and stays there, unless you turn AI access on.
