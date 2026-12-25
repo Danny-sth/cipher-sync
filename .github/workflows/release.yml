@@ -50,7 +50,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="cipher-sync-mcp $GITHUB_REF_NAME, released together with the plugin. Install: npm install -g ./cipher-sync-mcp.tgz. See the README."
+          notes="cipher-sync-mcp $GITHUB_REF_NAME, released together with the plugin. Install: npm install -g cipher-sync-mcp. See the README."
           gh release view mcp >/dev/null 2>&1 || gh release create mcp --title "cipher-sync-mcp" --notes "$notes" --latest=false
           gh release upload mcp cipher-sync-mcp.tgz --clobber
           gh release edit mcp --notes "$notes" --latest=false
+      # npm trusts this workflow file by name (npm trust list cipher-sync-mcp), so there is no
+      # token to keep. That needs npm 11.5 or newer; Node 22 comes with an older one.
+      - name: Publish the MCP bridge to npm
+        run: npx --yes npm@12.2.3 publish ./cipher-sync-mcp.tgz --access public
