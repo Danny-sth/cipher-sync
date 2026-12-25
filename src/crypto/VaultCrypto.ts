@@ -3,12 +3,13 @@ import { hmac } from '@noble/hashes/hmac';
 import { sha256 } from '@noble/hashes/sha2';
 
 /**
- * Zero-knowledge vault crypto.
+ * The vault crypto of the devices.
  *
- * The server never holds the key and never sees plaintext: clients encrypt each
- * file into an opaque blob before upload and decrypt after download. Content is
- * sealed with AES-256-GCM; the relative path is bound as additional authenticated
- * data (AAD) so a blob cannot be silently moved to a different path.
+ * The server stores ciphertext and has no key (AI access is the exception, see
+ * docs/encryption-design.md): clients encrypt each file into an opaque blob before
+ * upload and decrypt after download. Content is sealed with AES-256-GCM; the relative
+ * path is bound as additional authenticated data (AAD) so a blob cannot be silently
+ * moved to a different path.
  *
  * Convergent encryption: the nonce is derived deterministically from
  * HMAC(key, version‖path‖plaintext) rather than random, so identical content at

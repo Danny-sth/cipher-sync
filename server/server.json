@@ -1,0 +1,42 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Danny-sth/cipher-sync-mcp",
+  "title": "Cipher Sync",
+  "description": "Your Obsidian vault for AI agents, through your own Cipher Sync server. Encrypted at rest.",
+  "version": "4.0.0",
+  "websiteUrl": "https://github.com/Danny-sth/cipher-sync#give-ai-agents-access-to-the-vault",
+  "repository": {
+    "url": "https://github.com/Danny-sth/cipher-sync",
+    "source": "github",
+    "subfolder": "server"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://{host}/mcp",
+      "variables": {
+        "host": {
+          "description": "The domain of your Cipher Sync server",
+          "placeholder": "sync.example.com",
+          "isRequired": true
+        }
+      },
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Bearer and the token. In Obsidian: Settings, Cipher Sync, AI access, Connect, Token. It opens your whole vault: keep it like a password",
+          "value": "Bearer {token}",
+          "variables": {
+            "token": {
+              "description": "The token from the plugin's settings",
+              "isRequired": true,
+              "isSecret": true
+            }
+          },
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

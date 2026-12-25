@@ -1,17 +1,17 @@
 # Encryption design
 
-Cipher Sync encrypts the vault on the device and inside the local MCP bridge (`cipher-sync-mcp`).
-The server is zero-knowledge: it stores and relays ciphertext, and it never holds the vault key.
+Cipher Sync encrypts the vault on the device. The server stores and relays ciphertext and does not
+hold the vault key, with one exception that the user makes: [AI access](#ai-access).
 
 ```mermaid
 flowchart TB
-    kdf["Passphrase + per-vault Salt<br/>(stored in OS Keychain / VAULT_CONNECTION)"] -->|"PBKDF2-HMAC-SHA256<br/>600,000 iterations"| key["256-bit Vault Key<br/>(devices &amp; cipher-sync-mcp only)"]
+    kdf["Passphrase + per-vault Salt<br/>(stored in OS Keychain)"] -->|"PBKDF2-HMAC-SHA256<br/>600,000 iterations"| key["256-bit Vault Key<br/>(devices; with AI access on,<br/>the server's memory)"]
 
     key -->|"HMAC-SHA256(key, 0x01 || len || path || plain)[0..12]<br/>+ AES-256-GCM (AAD = path)"| blob["Content Blob<br/>'VSE' | 0x01 | nonce(12) | ciphertext + tag(16)"]
     key -->|"HMAC-SHA256(key, 0xfe || component)[0..12]<br/>+ AES-256-GCM (AAD = 'vault-path') -> base32"| name["Encrypted Path<br/>base32 components (chunked 8N-... past 200 chars)"]
     key -->|"HMAC-SHA256 domain-separated stamps"| macs["Anti-Rollback &amp; Deletion Proofs<br/>cipher-sync/version/v1 · cipher-sync/delete/v1"]
 
-    blob & name & macs -->|"HTTPS / WSS"| srv[("Zero-Knowledge Server<br/>stores encrypted paths, SHA-256 hashes,<br/>sequence numbers &amp; signed tombstones")]
+    blob & name & macs -->|"HTTPS / WSS"| srv[("Server<br/>stores encrypted paths, SHA-256 hashes,<br/>sequence numbers &amp; signed tombstones")]
 ```
 
 ## Threat model
@@ -21,17 +21,17 @@ flowchart TB
 | Someone reading the server's disk or its backups | Only ciphertext is stored: content, file names and folder names |
 | Someone reading the traffic | Only ciphertext is sent, inside TLS when the server is behind a TLS proxy |
 | A server that swaps one file's content for another's | The relative plaintext path is authenticated together with the content as GCM AAD |
-| A server that rolls a file back to an older version | Every write carries a monotonically growing version number authenticated with `versionMac`; clients and the MCP bridge refuse older or unsigned versions |
-| A server that invents deletions to empty the vault | Client and MCP deletions carry a `deletionProof` bound to the deleted blob's SHA-256 hash; unverified bulk deletions trip the mass-deletion safety valve, and a replaced server database carries a distinct identity |
+| A server that rolls a file back to an older version | Every write carries a monotonically growing version number authenticated with `versionMac`; devices refuse older or unsigned versions |
+| A server that invents deletions to empty the vault | Deletions by devices and agents carry a `deletionProof` bound to the deleted blob's SHA-256 hash; unverified bulk deletions trip the mass-deletion safety valve, and a replaced server database carries a distinct identity |
 | A wrong passphrase on one device | The sync stops instead of treating the vault as empty |
 
-Not protected against: a compromised device or agent host (it holds the key), and a malicious server that withholds new updates altogether. The server also learns the shape of the vault: how many files there are, how large each one is, how the folder tree is nested, and when a file changes.
+Not protected against: a compromised device (it holds the key), a compromised running server while AI access is on (so does it), and a malicious server that withholds new updates altogether. The server also learns the shape of the vault: how many files there are, how large each one is, how the folder tree is nested, and when a file changes.
 
 ## Key
 
 `key = PBKDF2-HMAC-SHA256(passphrase, salt, 600 000 iterations)`, 256 bits.
 
-The passphrase and the per-vault salt are kept in Obsidian's OS-backed keychain (or in a `VAULT_CONNECTION` key next to the MCP bridge). Neither is sent to the server. PBKDF2 runs in native WebCrypto off the UI thread. Argon2id was considered and rejected: the available synchronous JavaScript implementations freeze the Obsidian interface for seconds, worst on mobile. PBKDF2 is not memory-hard, so use a long passphrase.
+The passphrase and the per-vault salt are kept in Obsidian's OS-backed keychain. Neither is sent to the server; AI access sends the key derived from them. PBKDF2 runs in native WebCrypto off the UI thread. Argon2id was considered and rejected: the available synchronous JavaScript implementations freeze the Obsidian interface for seconds, worst on mobile. PBKDF2 is not memory-hard, so use a long passphrase.
 
 ## Content
 
@@ -53,12 +53,25 @@ Every path component is encrypted on its own with AES-256-GCM (AAD `"vault-path"
 
 ## Signed versions and deletions
 
-- **Version stamp (`versionMac`)**: `HMAC-SHA256(key, "cipher-sync/version/v1\0" | encPath | "\0" | blobHashHex | "\0" | version)`. Every writer increments the per-path version and signs it; devices and `cipher-sync-mcp` track the highest version seen per path and reject older or unsigned blobs.
+- **Version stamp (`versionMac`)**: `HMAC-SHA256(key, "cipher-sync/version/v1\0" | encPath | "\0" | blobHashHex | "\0" | version)`. Every writer increments the per-path version and signs it; devices track the highest version seen per path and reject older or unsigned blobs.
 - **Deletion proof (`deletionProof`)**: `HMAC-SHA256(key, "cipher-sync/delete/v1\0" | encPath | "\0" | blobHashHex)`. Bound to both the encrypted path and the deleted blob's hash so an old tombstone cannot be replayed against new content at the same path.
 
 ## What the server does
 
-It stores blobs under encrypted paths, hashes them, orders changes with a sequence number, and relays version stamps and deletion records. It never decrypts. Searching and reading notes happen on a device or inside [`local-mcp/`](../local-mcp), where the key lives.
+It stores blobs under encrypted paths, hashes them, orders changes with a sequence number, and relays version stamps and deletion records. It decrypts only for AI agents, and only while AI access is on.
+
+## AI access
+
+Off by default. While it is off, the MCP endpoint answers every call with a refusal, and nothing on the server can decrypt.
+
+- **Opening.** A device sends the 32-byte key to `PUT /api/agent-access?enable=true` over TLS (the plugin refuses a `ws://` address that is not this computer). The server accepts it only if it opens at least half of the stored names, which AES-GCM makes impossible for another key.
+- **Where the key is.** In one object in the server's memory ([`AgentAccess`](../server/src/main/java/com/vaultsync/mcp/AgentAccess.java)). It is not written to the disk, the database or the log. The systemd unit and the compose file keep the process out of swap and turn core dumps off. A test runs the whole server, works with a note and then looks for the key, the text and the name in every file and in the log.
+- **After a restart** access is on but locked. A device whose own switch is on brings the key when it connects (`PUT /api/agent-access`, without `enable`).
+- **Closing.** `DELETE /api/agent-access` overwrites the key and records that access is off, so that another device does not bring it back: it is answered with 409 and turns its own switch off.
+- **The token of the MCP endpoint** is told only in answer to the right key. The sync token alone does not lead to it.
+- **Reading and writing.** A note is decrypted for the length of one call. What an agent writes is encrypted, stamped and stored as if a device had sent it. A search decrypts the notes one by one into an index in memory that is dropped with the answer.
+
+What it costs: whoever takes over the running server, or gets the MCP token, can read the vault while access is on. No design in which a server gives readable notes to an agent avoids that.
 
 ## Changing the key
 
@@ -67,4 +80,4 @@ A new passphrase or salt changes every path and every blob. To the server that l
 ## Implementation
 
 - Plugin: [`src/crypto/`](../src/crypto), built on WebCrypto and the audited [noble](https://paulmillr.com/noble/) libraries.
-- The MCP bridge and server-side tools: [`local-mcp/vault-crypto.mjs`](../local-mcp/vault-crypto.mjs), verified against the shared known-answer vectors in [`test/vectors/crypto-v1.json`](../test/vectors/crypto-v1.json).
+- Server: [`VaultCrypto.java`](../server/src/main/java/com/vaultsync/crypto/VaultCrypto.java), for AI access, built on the JDK's cryptography. Both are verified against the shared known-answer vectors in [`test/vectors/crypto-v1.json`](../test/vectors/crypto-v1.json).

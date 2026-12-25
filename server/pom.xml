@@ -13,13 +13,14 @@
 
     <groupId>com.vaultsync</groupId>
     <artifactId>vault-sync-server</artifactId>
-    <version>2.0.0</version>
+    <version>4.0.0</version>
     <name>Vault Sync Server</name>
     <description>WebSocket-based file synchronization server for Obsidian</description>
 
     <properties>
         <java.version>21</java.version>
         <spring-ai.version>2.0.0-M8</spring-ai.version>
+        <lucene.version>10.6.1</lucene.version>
     </properties>
 
     <dependencies>
@@ -78,6 +79,18 @@
             <artifactId>spring-boot-starter-security</artifactId>
         </dependency>
 
+        <!-- Search over the notes: word stems and ranking, in memory only -->
+        <dependency>
+            <groupId>org.apache.lucene</groupId>
+            <artifactId>lucene-core</artifactId>
+            <version>${lucene.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.lucene</groupId>
+            <artifactId>lucene-analysis-common</artifactId>
+            <version>${lucene.version}</version>
+        </dependency>
+
         <!-- Test -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -87,6 +100,18 @@
     </dependencies>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+                <excludes><exclude>mcp.properties</exclude></excludes>
+            </resource>
+            <resource>
+                <!-- Takes the version of the server from this file -->
+                <directory>src/main/resources</directory>
+                <includes><include>mcp.properties</include></includes>
+                <filtering>true</filtering>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

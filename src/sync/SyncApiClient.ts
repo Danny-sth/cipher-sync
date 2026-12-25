@@ -20,6 +20,12 @@ export class ConflictError extends Error {
   }
 }
 
+/** What the server says to the vault key; see {@link SyncApiClient.openAgentAccess}. */
+export type AgentAccessAnswer =
+  | { token: string }
+  /** `turned-off`: another device turned access off. `old-server`: a server older than 4.0.0. */
+  | { refused: 'wrong-key' | 'turned-off' | 'old-server' };
+
 /**
  * HTTP client for sync server API.
  * Consolidates all REST API calls (upload, download, delete).
@@ -184,19 +190,45 @@ export class SyncApiClient {
   }
 
   /**
-   * The token of the server's MCP endpoint, for the connection key of an AI agent.
-   * Null: the server is older than 3.8.0 and does not tell it.
+   * Gives the server the vault key for AI access; the server keeps it in memory only.
+   *
+   * @param enable - true when the user turns access on, false when the key is brought again
+   *   after a restart of the server
+   * @returns the token of the MCP endpoint, or why the server did not take the key
    */
-  async agentToken(): Promise<string | null> {
+  async openAgentAccess(key: ArrayBuffer, enable: boolean): Promise<AgentAccessAnswer> {
     const response = await requestUrl({
-      url: `${this.baseUrl}/api/agent-token`,
-      method: 'GET',
+      url: `${this.baseUrl}/api/agent-access${enable ? '?enable=true' : ''}`,
+      method: 'PUT',
+      headers: this.headers,
+      contentType: 'application/octet-stream',
+      body: key,
+      throw: false,
+    });
+    switch (response.status) {
+      case 200:
+        return { token: (response.json as { token: string }).token };
+      case 403:
+        return { refused: 'wrong-key' };
+      case 404:
+        return { refused: 'old-server' };
+      case 409:
+        return { refused: 'turned-off' };
+      default:
+        throw new Error(`the server answered ${response.status}`);
+    }
+  }
+
+  /** Turns AI access off for the whole vault: the server forgets the key. */
+  async closeAgentAccess(): Promise<void> {
+    const response = await requestUrl({
+      url: `${this.baseUrl}/api/agent-access`,
+      method: 'DELETE',
       headers: this.headers,
       throw: false,
     });
-    if (response.status === 404) return null;
-    if (response.status !== 200) throw new Error(`the server answered ${response.status}`);
-    return (response.json as { token: string }).token;
+    // 404: a server without AI access has no key to forget.
+    if (response.status !== 204 && response.status !== 404) throw new Error(`the server answered ${response.status}`);
   }
 
   /**

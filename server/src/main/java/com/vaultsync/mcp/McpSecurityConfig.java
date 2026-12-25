@@ -27,7 +27,7 @@ import java.io.IOException;
  *
  * MCP endpoints (`/mcp/**`, `/sse`) require a static bearer token
  * (`vault-sync.mcp-token`) — same model as the sync REST API. The token does not
- * expire, so there is no refresh-flow that can hang the duq agent startup.
+ * expire, so there is no refresh to hang the start of an agent.
  */
 @Configuration
 @EnableWebSecurity
@@ -65,6 +65,8 @@ public class McpSecurityConfig {
             .exceptionHandling(ex -> ex.authenticationEntryPoint((request, response, authException) -> {
                 log.warn("MCP auth failed (static token) from {}", request.getRemoteAddr());
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                // Says that a token is what is asked for, and names no sign-in, since there is none.
+                response.setHeader("WWW-Authenticate", "Bearer");
                 response.setContentType("application/json");
                 response.getWriter().write(
                     "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32001,\"message\":\"Unauthorized: MCP token required\"},\"id\":null}"

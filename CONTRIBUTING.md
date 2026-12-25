@@ -9,7 +9,6 @@ Bug reports and pull requests are welcome.
 | `src/` | The Obsidian plugin (TypeScript) |
 | `test/` | Protocol test bench: the real sync classes against an in-memory server |
 | `server/` | The sync server (Java 21, Spring Boot) |
-| `local-mcp/` | `cipher-sync-mcp`: the MCP server that gives AI agents the vault |
 
 ## Plugin
 
@@ -45,10 +44,11 @@ docker compose up -d --build
   specification of the protocol.
 - **Never delete a file the server holds alive.** A file missing on one side is not a
   deletion. Only a deletion record is.
-- **The server never decrypts.** Anything that needs plaintext belongs on a device.
+- **The server decrypts only for AI access.** Everything else that needs plaintext belongs on a
+  device. The key and plaintext never go to the disk, the database or the log.
 - **Changes to `src/crypto/` need a reason and a vector.** The format is versioned. A change
   that alters ciphertext must bump the blob version and add vectors, and
-  `local-mcp/vault-crypto.mjs` must stay an exact mirror.
+  `VaultCrypto.java` and `server/scripts/vault-crypto.mjs` must stay exact mirrors.
 - The plugin follows the [Obsidian developer policies](https://docs.obsidian.md/Developer+policies):
   no telemetry, no self-update, network use disclosed in the README.
 

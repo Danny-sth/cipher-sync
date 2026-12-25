@@ -3,13 +3,13 @@ import { createDecipheriv, createHmac, pbkdf2Sync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as plugin from '../src/crypto/VaultCrypto';
-import * as mirrorModule from '../local-mcp/vault-crypto.mjs';
+import * as mirrorModule from '../server/scripts/vault-crypto.mjs';
 
 /**
  * Known-answer vectors for the encryption format (test/vectors/crypto-v1.json).
  *
  * Three implementations must agree on every vector: the plugin (noble), the server-side
- * mirror used by the MCP bridge (Node crypto), and the independent checks below, which
+ * mirror used by the migration scripts (Node crypto), and the independent checks below, which
  * are written from the format description and share no code with either.
  * A change that breaks a vector changes ciphertext on every device: it needs a new blob
  * version and new vectors, never an edit of these.
