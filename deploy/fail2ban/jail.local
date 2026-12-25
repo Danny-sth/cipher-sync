@@ -1,6 +1,6 @@
 # /etc/fail2ban/jail.local: basic protection of the host (installed by install.sh).
 [DEFAULT]
-ignoreip = 127.0.0.1/8 ::1 172.16.0.0/12
+ignoreip = 127.0.0.1/8 ::1
 bantime  = 1h
 findtime = 10m
 maxretry = 4
@@ -15,6 +15,7 @@ bantime  = 24h
 # Guessing of the tokens: the server logs every wrong one with the client's address.
 [vault-sync]
 enabled      = true
+filter       =
 port         = http,https
 backend      = systemd
 journalmatch = _SYSTEMD_UNIT=vault-sync.service
