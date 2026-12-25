@@ -1,4 +1,6 @@
 import { Plugin, TFile } from 'obsidian';
+import { AgentAccess } from './agentAccess';
+import { SyncApiClient } from './sync/SyncApiClient';
 import { SyncManager } from './sync/SyncManager';
 import { CipherSyncSettings, DEFAULT_SETTINGS } from './types';
 import { resolveSettings, SECRET_KEYS, secretId, withoutSecrets, type Secrets } from './settings';
@@ -16,6 +18,7 @@ const RECONNECT_CHECK_INTERVAL_MS = 30000;
 export default class CipherSyncPlugin extends Plugin {
   settings: CipherSyncSettings = DEFAULT_SETTINGS;
   syncManager: SyncManager | null = null;
+  agentAccess: AgentAccess | null = null;
   private statusBarItem: HTMLElement | null = null;
 
   async onload(): Promise<void> {
@@ -52,7 +55,20 @@ export default class CipherSyncPlugin extends Plugin {
     });
 
     this.syncManager = new SyncManager(this.app, this.settings);
-    this.syncManager.onConnectionChange = (connected) => this.updateStatusBar(connected);
+    this.agentAccess = new AgentAccess(
+      {
+        settings: this.settings,
+        cipher: () => this.syncManager?.sessionCipher ?? null,
+        save: () => this.saveSettings(),
+        warn: (message) => void new BrandNotice(BRAND, 'warning', message),
+      },
+      new SyncApiClient(this.settings)
+    );
+    this.syncManager.onConnectionChange = (connected) => {
+      this.updateStatusBar(connected);
+      if (!connected) return;
+      this.agentAccess?.onConnected().catch((e) => console.error('[CipherSync] The server did not take the key for AI access:', e));
+    };
     await this.syncManager.init();
 
     this.registerEvent(

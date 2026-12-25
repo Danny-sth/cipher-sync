@@ -19,50 +19,27 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm ci --prefix local-mcp
       - run: npm run lint
       - run: npm test
       - run: npm run build
       - name: Check that the tag matches the manifest version
         run: test "$(node -p "require('./manifest.json').version")" = "$GITHUB_REF_NAME"
-      - name: Pack the MCP bridge
-        run: |
-          test "$(node -p "require('./local-mcp/package.json').version")" = "$GITHUB_REF_NAME"
-          cp LICENSE local-mcp/
-          cd local-mcp
-          npm ci
-          node index.mjs --version
-          npm pack
-          mv "cipher-sync-mcp-$GITHUB_REF_NAME.tgz" ../cipher-sync-mcp.tgz
+      - name: Check that the server has the same version
+        run: grep -q "<version>$GITHUB_REF_NAME</version>" server/pom.xml
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
             main.js
             manifest.json
             styles.css
-            cipher-sync-mcp.tgz
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" main.js manifest.json styles.css --title "$GITHUB_REF_NAME" --generate-notes
-      # The bridge has a release of its own with a fixed address: a plugin release holds the
-      # plugin's three files and nothing else.
-      - name: Publish the MCP bridge
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          notes="cipher-sync-mcp $GITHUB_REF_NAME, released together with the plugin. Install: npm install -g cipher-sync-mcp. See the README."
-          gh release view mcp >/dev/null 2>&1 || gh release create mcp --title "cipher-sync-mcp" --notes "$notes" --latest=false
-          gh release upload mcp cipher-sync-mcp.tgz --clobber
-          gh release edit mcp --notes "$notes" --latest=false
-      # npm trusts this workflow file by name (npm trust list cipher-sync-mcp), so there is no
-      # token to keep. That needs npm 11.5 or newer; Node 22 comes with an older one.
-      - name: Publish the MCP bridge to npm
-        run: npx --yes npm@12.2.3 publish ./cipher-sync-mcp.tgz --access public
-      # The MCP Registry (registry.modelcontextprotocol.io) lists the bridge and points to its npm
-      # package. It trusts this repository's OIDC identity for names under io.github.Danny-sth.
-      - name: Publish the MCP bridge to the MCP Registry
-        working-directory: local-mcp
+      # The MCP Registry (registry.modelcontextprotocol.io) lists the MCP endpoint of the server. It
+      # trusts this repository's OIDC identity for names under io.github.Danny-sth.
+      - name: Publish the MCP endpoint to the MCP Registry
+        working-directory: server
         env:
           PUBLISHER: https://github.com/modelcontextprotocol/registry/releases/download/v1.8.42/mcp-publisher_linux_amd64.tar.gz
           PUBLISHER_SHA256: f4d61a0bff64fb829bb9be5baaa09e9d1fa3f63ada3f25d2017ce3a4109ba694
@@ -70,10 +47,6 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/publisher.tgz" "$PUBLISHER"
           echo "$PUBLISHER_SHA256  $RUNNER_TEMP/publisher.tgz" | sha256sum -c
           tar xzf "$RUNNER_TEMP/publisher.tgz" -C "$RUNNER_TEMP" mcp-publisher
-          jq --arg v "$GITHUB_REF_NAME" '.version = $v | .packages[0].version = $v' server.json > server.tmp && mv server.tmp server.json
-          for _ in $(seq 30); do
-            curl -fsS -o /dev/null "https://registry.npmjs.org/cipher-sync-mcp/$GITHUB_REF_NAME" && break
-            sleep 10
-          done
+          jq --arg v "$GITHUB_REF_NAME" '.version = $v' server.json > server.tmp && mv server.tmp server.json
           "$RUNNER_TEMP/mcp-publisher" login github-oidc
           "$RUNNER_TEMP/mcp-publisher" publish

@@ -21,6 +21,11 @@ export class VaultCipher {
     return new VaultCipher(await deriveKey(passphrase, salt));
   }
 
+  /** A copy of the vault key, for the one place that gives it away: AI access (see agentAccess.ts). */
+  exportKey(): ArrayBuffer {
+    return toArrayBuffer(this.key);
+  }
+
   /** Plaintext → opaque blob for upload. */
   encrypt(path: string, plain: ArrayBuffer): Promise<Uint8Array> {
     return encryptBlobAsync(this.key, path, new Uint8Array(plain));

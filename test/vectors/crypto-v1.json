@@ -69,5 +69,13 @@
       "path": "Long/a very long note name a very long note name a very long note name a very long note name a very long note name a very long note name a very long note name a very long note name.md",
       "encrypted": "77xkzxsyrfkklazxjxtki4ifxw4c5aezabntydvijsw4mzvhj2ya/82-5ybwikssuxtncpvncudczmbrsk3ywjmqk5xi26frdm3upfrdqoefdbnxu6t4etat4zafpbutdjhjah33jfszojdcq4tv3quaxsfjyamvh4dz22svj3f2umyapvhmkhputgh3d4taodpcrp36nrdhzkt2kbp6dcd56ipr3t5rc7at63fs3ize/tj2r2e6nsd3ztcyduftio2dpwawkwa23ge2oxkndre6d5rxsoyati2wrhcotrgszjngkrjhn6tgkqk2buuutqkwrc2fkygwjklw4rn7szzr36zfe2vja4xgct73xxi4fgpjvzwer2cudr7mrvbtswq"
     }
-  ]
+  ],
+  "signatures": {
+    "key": 0,
+    "path": "hrjp3wjhysgq74l3na36zfbnwfqgb2saplts5piekbnmv6fvzlmln7lgp47de",
+    "hash": "abababababababababababababababababababababababababababababababab",
+    "version": 1766620800000,
+    "deletionProof": "5a254cf33f18db0e6105bc552e082043492299003d580d7a5f44dd17507c50ae",
+    "versionMac": "b181a6daee57bcdc26c03357d9704462e10c58e3550533d2be699e60ad3e3da5"
+  }
 }

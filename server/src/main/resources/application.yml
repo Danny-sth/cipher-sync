@@ -55,16 +55,6 @@ vault-sync:
   extra-vaults: []
   tombstone-ttl-days: ${TOMBSTONE_TTL_DAYS:14}
 
-# MCP Server Configuration - Streamable HTTP transport (MCP spec 2025-03-26)
-spring.ai.mcp.server:
-  enabled: true
-  name: vault-sync-mcp
-  version: 1.0.0
-  type: SYNC
-  protocol: STREAMABLE
-  streamable-http:
-    mcp-endpoint: /mcp
-
 management:
   endpoints:
     web:

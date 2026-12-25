@@ -32,15 +32,6 @@ vault-sync:
   tombstone-ttl-days: 14
   max-json-string-length: 15000000
 
-spring.ai.mcp.server:
-  enabled: true
-  name: vault-sync-mcp
-  version: 1.0.0
-  type: SYNC
-  protocol: STREAMABLE
-  streamable-http:
-    mcp-endpoint: /mcp
-
 logging:
   level:
     root: INFO

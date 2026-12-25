@@ -15,4 +15,4 @@ USER vaultsync
 EXPOSE 8443
 ENV SPRING_PROFILES_ACTIVE=docker
 VOLUME /data
-ENTRYPOINT ["java", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-XX:+DisableAttachMechanism", "-jar", "app.jar"]

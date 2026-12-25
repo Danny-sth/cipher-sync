@@ -9,6 +9,11 @@ services:
       VAULT_SYNC_TOKEN: ${VAULT_SYNC_TOKEN:?set VAULT_SYNC_TOKEN in .env}
       VAULT_SYNC_MCP_TOKEN: ${VAULT_SYNC_MCP_TOKEN:?set VAULT_SYNC_MCP_TOKEN in .env}
     restart: unless-stopped
+    # With AI access on, the vault key is in the server's memory: no core dumps, and no swapping.
+    ulimits:
+      core: 0
+    mem_limit: 1g
+    memswap_limit: 1g
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:8443/actuator/health"]
       interval: 30s

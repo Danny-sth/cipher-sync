@@ -220,7 +220,7 @@ export class SyncManager {
   private async nextStamp(path: string, hash: string): Promise<VersionStamp | undefined> {
     if (!this.cipher) return undefined;
     // Wall-clock milliseconds, pushed above the last known version: a device that never saw
-    // the path (a new install, the MCP bridge) still lands above the versions others remember.
+    // the path (a new install, the server writing for an agent) still lands above the versions others remember.
     const version = Math.max((await this.localState.getFileVersion(path)) + 1, Date.now());
     return { version, mac: this.cipher.versionMac(this.toServerPath(path), hash, version) };
   }
@@ -336,6 +336,11 @@ export class SyncManager {
   private report(counts: SyncCounts): void {
     if (counts.failed > 0) this.status.warn(describeSync(counts));
     else this.status.done(describeSync(counts), isWorthTelling(counts));
+  }
+
+  /** The cipher of this session; null while encryption is off or not set up. */
+  get sessionCipher(): VaultCipher | null {
+    return this.cipher;
   }
 
   isConnected(): boolean {

@@ -103,13 +103,18 @@ export interface CipherSyncSettings {
   // End-to-end encryption. When enabled, file content is encrypted client-side
   // (convergent AES-256-GCM, see VaultCipher) before upload and decrypted after
   // download — the server stores and hashes only ciphertext blobs. The passphrase
-  // and salt never leave the device. Both passphrase and salt must match across
+  // and salt never leave the device (with AI access on, the key made of them does). Both passphrase and salt must match across
   // all devices, or they cannot read each other's files.
   // The token, the passphrase and the salt live in the keychain, not in data.json (see settings.ts).
   encryptionEnabled: boolean;
   encryptionPassphrase: string;
   /** Per-vault salt, base64. Generated once; must be identical on every device. */
   encryptionSaltB64: string;
+  /**
+   * AI access: this device gives the server the vault key, to be held in memory only, so that
+   * agents can work with the notes there. Off by default: then the key never leaves the device.
+   */
+  agentAccess: boolean;
 }
 
 export const DEFAULT_SETTINGS: CipherSyncSettings = {
@@ -128,6 +133,7 @@ export const DEFAULT_SETTINGS: CipherSyncSettings = {
   encryptionEnabled: true,
   encryptionPassphrase: '',
   encryptionSaltB64: '',
+  agentAccess: false,
 };
 
 export type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'error';

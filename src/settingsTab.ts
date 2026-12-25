@@ -1,9 +1,8 @@
-import { App, ButtonComponent, Modal, PluginSettingTab, Setting, SettingDefinitionItem } from 'obsidian';
+import { App, Modal, PluginSettingTab, Setting, SettingDefinitionItem } from 'obsidian';
 import type CipherSyncPlugin from './main';
 import { CipherSyncSettings, DEFAULT_SETTINGS } from './types';
 import { SyncFilter } from './sync/SyncFilter';
-import { agentConfig, connectionKey, missingForAgent } from './agentConfig';
-import { SyncApiClient } from './sync/SyncApiClient';
+import { agentConfig, mcpUrl } from './agentAccess';
 import { BRAND } from './ui/brand';
 import { BrandNotice } from './ui/notice';
 
@@ -84,7 +83,7 @@ export class CipherSyncSettingTab extends PluginSettingTab {
           },
           {
             name: 'Passphrase',
-            desc: 'Secret the vault key is derived from. Must be identical on every device. It never leaves the device and is kept in the system keychain, not in the plugin folder.',
+            desc: 'Secret the vault key is derived from. Must be identical on every device. It never leaves the device (AI access, below, gives the server the key made of it) and is kept in the system keychain, not in the plugin folder.',
             aliases: ['password', 'key'],
             render: (setting) => this.renderSecret(setting, 'encryptionPassphrase', false),
           },
@@ -97,14 +96,29 @@ export class CipherSyncSettingTab extends PluginSettingTab {
       },
       {
         type: 'group',
-        heading: 'AI agents',
+        heading: 'AI access',
         items: [
           {
-            name: 'Connect an agent',
-            desc: 'Copy one connection key and paste it where your agent asks for it: the agent gets this vault over MCP. The key opens the whole vault, so keep it like a password.',
+            name: 'AI access to the notes',
+            desc: 'Off, the server cannot read anything. On, this device gives the server the vault key, and agents work with the notes through the server. The key is held in memory only and never written to its disk; after a restart of the server this device brings it again. Turning it off makes the server forget the key at once, for all devices.',
             aliases: ['mcp', 'claude', 'agent'],
             render: (setting) => {
-              setting.addButton((button) => button.setButtonText('Connect').onClick(() => void this.connectAgent()));
+              setting.addToggle((toggle) =>
+                toggle.setValue(this.plugin.settings.agentAccess).onChange((on) => (on ? this.askForAgentAccess() : void this.turnOffAgentAccess()))
+              );
+            },
+          },
+          {
+            name: 'Connect an agent',
+            desc: 'The address and the token an agent connects to this vault with, over MCP.',
+            aliases: ['mcp', 'claude', 'agent'],
+            render: (setting) => {
+              setting.addButton((button) =>
+                button
+                  .setButtonText('Connect')
+                  .setDisabled(!this.plugin.settings.agentAccess)
+                  .onClick(() => void this.openAgentAccess())
+              );
             },
           },
         ],
@@ -201,21 +215,36 @@ export class CipherSyncSettingTab extends PluginSettingTab {
       );
   }
 
-  private async connectAgent(): Promise<void> {
-    const { settings } = this.plugin;
-    const missing = missingForAgent(settings);
-    if (missing !== null) {
-      new BrandNotice(BRAND, 'warning', missing);
-      return;
-    }
-    let mcpToken: string | null;
+  private askForAgentAccess(): void {
+    new ConfirmModal(
+      this.app,
+      'Let agents work with the notes?',
+      'This device will give the vault key to your server, which keeps it in memory. While AI access is on, the server can read the notes, and so can whoever takes over the running server or gets the token of an agent. Its disk and its backups stay encrypted. Turn it on only for a server you trust.',
+      'Turn on',
+      () => void this.openAgentAccess(),
+      () => this.update()
+    ).open();
+  }
+
+  /** Turns access on, or finds it on already, and shows what an agent needs. */
+  private async openAgentAccess(): Promise<void> {
     try {
-      mcpToken = await new SyncApiClient(settings).agentToken();
+      const token = await this.plugin.agentAccess?.turnOn();
+      if (token !== undefined) new AgentModal(this.app, this.plugin.settings.serverUrl, token).open();
     } catch (error) {
-      new BrandNotice(BRAND, 'error', `Cannot reach the server: ${error instanceof Error ? error.message : String(error)}`);
-      return;
+      new BrandNotice(BRAND, 'error', `AI access was not opened. ${messageOf(error)}`);
     }
-    new AgentModal(this.app, settings, mcpToken).open();
+    this.update();
+  }
+
+  private async turnOffAgentAccess(): Promise<void> {
+    try {
+      await this.plugin.agentAccess?.turnOff();
+      new BrandNotice(BRAND, 'success', 'AI access is off. The server has forgotten the key.');
+    } catch (error) {
+      new BrandNotice(BRAND, 'error', `AI access is still on: the server did not confirm that it forgot the key. ${messageOf(error)}`);
+    }
+    this.update();
   }
 
   private async generateSalt(): Promise<void> {
@@ -227,61 +256,42 @@ export class CipherSyncSettingTab extends PluginSettingTab {
   }
 }
 
-/** Copies the connection key of the vault, alone or inside a configuration. */
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Hands over what an agent connects with. The token is copied and never shown. */
 class AgentModal extends Modal {
-  /** @param mcpToken - null when the server is too old to tell it: then it is asked for. */
   constructor(
     app: App,
-    private readonly settings: CipherSyncSettings,
-    private readonly mcpToken: string | null
+    private readonly serverUrl: string,
+    private readonly token: string
   ) {
     super(app);
   }
 
   onOpen(): void {
-    let token = this.mcpToken ?? '';
-    const copyButtons: ButtonComponent[] = [];
+    const address = mcpUrl(this.serverUrl) ?? '';
     this.setTitle('Connect an agent');
-    const steps = this.contentEl.createEl('ol');
-    steps.createEl('li', { text: 'Press "Copy key".' });
-    steps.createEl('li', { text: 'Paste it where your agent asks for the connection key. In Duq: Connectors, Add connector, Cipher Sync, then Save.' });
-    steps.createEl('li', { text: 'An agent that is set up by a configuration file takes "Copy configuration" instead. It needs the cipher-sync-mcp command installed.' });
     this.contentEl.createEl('p', {
-      text: 'The key holds the server address, its MCP token, the passphrase and the salt. Whoever has it can read and change every note, so keep it like a password: do not send it in chats, and paste it only where you trust the agent.',
+      text: 'Give your agent the address and the token: it connects by itself, with nothing to install. An agent that is set up by a file takes the configuration instead.',
     });
-    if (this.mcpToken === null) {
-      new Setting(this.contentEl)
-        .setName('MCP token')
-        .setDesc('VAULT_SYNC_MCP_TOKEN from the settings of your server. A server of version 3.8.0 or newer fills it in by itself.')
-        .addText((text) => {
-          text.inputEl.type = 'password';
-          text.onChange((value) => {
-            token = value.trim();
-            for (const button of copyButtons) button.setDisabled(token === '');
-          });
-        });
-    }
-    const copy = async (text: string, copied: string): Promise<void> => {
-      // Settings may be a window of their own; only the window in focus may write to the clipboard.
-      await this.contentEl.win.navigator.clipboard.writeText(text);
-      new BrandNotice(BRAND, 'success', copied);
-      this.close();
-    };
+    this.addCopy('Address', address, address, 'Address copied.');
+    this.addCopy('Token', 'Whoever has it can read and change every note while AI access is on. Keep it like a password.', this.token, 'Token copied.');
+    this.addCopy('Configuration', 'Both of them, as an entry for the MCP settings of an agent.', agentConfig(this.serverUrl, this.token), 'Configuration copied.');
+  }
+
+  private addCopy(name: string, desc: string, text: string, copied: string): void {
     new Setting(this.contentEl)
-      .addButton((button) => {
-        copyButtons.push(button);
-        button
-          .setButtonText('Copy configuration')
-          .onClick(() => copy(agentConfig(this.settings, token), 'Configuration copied. Paste it into the MCP settings of your agent.'));
-      })
-      .addButton((button) => {
-        copyButtons.push(button);
-        button
-          .setButtonText('Copy key')
-          .setCta()
-          .onClick(() => copy(connectionKey(this.settings, token), 'Connection key copied. Paste it where the agent asks for it.'));
-      });
-    for (const button of copyButtons) button.setDisabled(token === '');
+      .setName(name)
+      .setDesc(desc)
+      .addButton((button) =>
+        button.setButtonText('Copy').onClick(async () => {
+          // Settings may be a window of their own; only the window in focus may write to the clipboard.
+          await this.contentEl.win.navigator.clipboard.writeText(text);
+          new BrandNotice(BRAND, 'success', copied);
+        })
+      );
   }
 
   onClose(): void {

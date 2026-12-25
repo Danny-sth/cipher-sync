@@ -8,7 +8,7 @@ Type=simple
 User=vault-sync
 Group=vault-sync
 WorkingDirectory=/opt/vault-sync
-ExecStart=/usr/bin/java -Dorg.apache.tomcat.websocket.textBufferSize=4194304 -Dorg.apache.tomcat.websocket.binaryBufferSize=4194304 -Xmx512m -Xms64m -XX:MaxMetaspaceSize=256m -XX:+UseSerialGC -jar /opt/vault-sync/vault-sync.jar --spring.config.location=/opt/vault-sync/application.yml
+ExecStart=/usr/bin/java -Dorg.apache.tomcat.websocket.textBufferSize=4194304 -Dorg.apache.tomcat.websocket.binaryBufferSize=4194304 -Xmx512m -Xms64m -XX:MaxMetaspaceSize=256m -XX:+UseSerialGC -XX:+DisableAttachMechanism -jar /opt/vault-sync/vault-sync.jar --spring.config.location=/opt/vault-sync/application.yml
 Restart=always
 RestartSec=10
 
@@ -38,6 +38,11 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 UMask=0077
+
+# With AI access on, the vault key is in this process's memory and must not leave it for the
+# disk (swap, core dumps) or another program (the JVM's attach mechanism, off in ExecStart).
+MemorySwapMax=0
+LimitCORE=0
 
 [Install]
 WantedBy=multi-user.target
