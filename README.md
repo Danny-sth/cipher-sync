@@ -227,7 +227,11 @@ VAULT_MCP_URL=https://your-domain/mcp VAULT_MCP_TOKEN=... VAULT_PASSPHRASE=... V
 It answers `Connected to your-domain. The key opens 1153 of 1153 file names.`, or says what is
 wrong: the address, the token or the key.
 
-Then register the server with the agent. In Claude Code:
+Then register the server with the agent. The plugin writes the configuration for you: in its
+settings, under **AI agents**, press **Copy configuration**, enter the MCP token, and paste the
+result into the agent's MCP settings. The address, the passphrase and the salt are filled in.
+
+By hand, in Claude Code:
 
 ```bash
 claude mcp add vault \

@@ -1,7 +1,8 @@
-import { App, Modal, PluginSettingTab, Setting, SettingDefinitionItem } from 'obsidian';
+import { App, ButtonComponent, Modal, PluginSettingTab, Setting, SettingDefinitionItem } from 'obsidian';
 import type CipherSyncPlugin from './main';
 import { CipherSyncSettings, DEFAULT_SETTINGS } from './types';
 import { SyncFilter } from './sync/SyncFilter';
+import { agentConfig, missingForAgent } from './agentConfig';
 import { BRAND } from './ui/brand';
 import { BrandNotice } from './ui/notice';
 
@@ -90,6 +91,20 @@ export class CipherSyncSettingTab extends PluginSettingTab {
             name: 'Salt',
             desc: 'Per-vault salt in Base64. Generate it once, then copy the same value to every device.',
             render: (setting) => this.renderSalt(setting),
+          },
+        ],
+      },
+      {
+        type: 'group',
+        heading: 'AI agents',
+        items: [
+          {
+            name: 'Connect an agent',
+            desc: 'Copy a ready configuration that gives an AI agent this vault over MCP. The agent needs the cipher-sync-mcp command installed; the plugin page says how.',
+            aliases: ['mcp', 'claude', 'agent'],
+            render: (setting) => {
+              setting.addButton((button) => button.setButtonText('Copy configuration').onClick(() => this.connectAgent()));
+            },
           },
         ],
       },
@@ -185,12 +200,69 @@ export class CipherSyncSettingTab extends PluginSettingTab {
       );
   }
 
+  private connectAgent(): void {
+    const missing = missingForAgent(this.plugin.settings);
+    if (missing !== null) {
+      new BrandNotice(BRAND, 'warning', missing);
+      return;
+    }
+    new AgentModal(this.app, async (mcpToken, clipboard) => {
+      await clipboard.writeText(agentConfig(this.plugin.settings, mcpToken));
+      new BrandNotice(BRAND, 'success', 'Configuration copied. Paste it into the MCP settings of your agent.');
+    }).open();
+  }
+
   private async generateSalt(): Promise<void> {
     const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
     this.plugin.settings.encryptionSaltB64 = btoa(String.fromCharCode(...salt));
     await this.plugin.saveSettings();
     this.update();
     new BrandNotice(BRAND, 'success', 'New salt generated. Copy it to your other devices.');
+  }
+}
+
+/** Asks for the server's MCP token, which the plugin neither has nor keeps, and copies the configuration. */
+class AgentModal extends Modal {
+  constructor(
+    app: App,
+    private readonly onCopy: (mcpToken: string, clipboard: Clipboard) => Promise<void>
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    let token = '';
+    this.setTitle('Connect an agent');
+    this.contentEl.createEl('p', {
+      text: 'The configuration contains the passphrase and the salt: whoever has it can read the whole vault. Paste it only on a computer you trust.',
+    });
+    new Setting(this.contentEl)
+      .setName('MCP token')
+      .setDesc('VAULT_SYNC_MCP_TOKEN from the settings of your server. It is not stored here.')
+      .addText((text) => {
+        text.inputEl.type = 'password';
+        text.onChange((value) => {
+          token = value.trim();
+          copy.setDisabled(token === '');
+        });
+      });
+    const buttons = new Setting(this.contentEl).addButton((button) => button.setButtonText('Cancel').onClick(() => this.close()));
+    let copy!: ButtonComponent;
+    buttons.addButton((button) => {
+      copy = button
+        .setButtonText('Copy')
+        .setCta()
+        .setDisabled(true)
+        .onClick(async () => {
+          // Settings may be a window of their own; only the window in focus may write to the clipboard.
+          await this.onCopy(token, this.contentEl.win.navigator.clipboard);
+          this.close();
+        });
+    });
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
   }
 }
 
