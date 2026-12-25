@@ -3,6 +3,8 @@ server:
   port: 8444
   # This machine alone, unless ALLOW_FROM in deploy/.env names networks that may reach the port.
   address: ${LISTEN}
+  # The TLS proxy on this machine names the client in X-Forwarded-For.
+  forward-headers-strategy: native
 
 spring:
   datasource:

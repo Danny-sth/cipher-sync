@@ -11,3 +11,12 @@ enabled  = true
 port     = ssh
 maxretry = 4
 bantime  = 24h
+
+# Guessing of the tokens: the server logs every wrong one with the client's address.
+[vault-sync]
+enabled      = true
+port         = http,https
+backend      = systemd
+journalmatch = _SYSTEMD_UNIT=vault-sync.service
+failregex    = auth failed \(.*\) from <HOST>\s*$
+maxretry     = 20

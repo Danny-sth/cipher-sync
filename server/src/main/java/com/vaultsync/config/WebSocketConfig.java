@@ -1,9 +1,13 @@
 package com.vaultsync.config;
 
 import com.vaultsync.util.TokenValidator;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.server.ServerHttpRequest;
+import org.springframework.http.server.ServerHttpResponse;
+import org.springframework.http.server.ServletServerHttpRequest;
 import org.springframework.messaging.Message;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
@@ -14,15 +18,19 @@ import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.messaging.support.MessageHeaderAccessor;
+import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
 
+import org.springframework.web.socket.server.HandshakeInterceptor;
 import org.springframework.web.socket.server.standard.ServletServerContainerFactoryBean;
 
 import java.security.Principal;
+import java.util.Map;
 
+@Slf4j
 @Configuration
 @EnableWebSocketMessageBroker
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
@@ -76,9 +84,11 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         registry.addEndpoint("/ws")
-                .setAllowedOriginPatterns("*");
+                .setAllowedOriginPatterns("*")
+                .addInterceptors(new ClientAddress());
         registry.addEndpoint("/ws")
                 .setAllowedOriginPatterns("*")
+                .addInterceptors(new ClientAddress())
                 .withSockJS();
     }
 
@@ -101,6 +111,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                     String deviceId = accessor.getFirstNativeHeader("X-Device-Id");
 
                     if (!TokenValidator.validate(token, authToken)) {
+                        Map<String, Object> session = accessor.getSessionAttributes();
+                        log.warn("WebSocket auth failed (token) from {}",
+                                session == null ? null : session.get(ClientAddress.ATTRIBUTE));
                         throw new SecurityException("Invalid authentication token");
                     }
 
@@ -111,6 +124,26 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 return message;
             }
         });
+    }
+
+    /** Keeps the client's address of the handshake: the token comes later, in a STOMP frame that has none. */
+    private static final class ClientAddress implements HandshakeInterceptor {
+        static final String ATTRIBUTE = "clientAddress";
+
+        @Override
+        public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
+                                       WebSocketHandler handler, Map<String, Object> attributes) {
+            if (request instanceof ServletServerHttpRequest servlet) {
+                attributes.put(ATTRIBUTE, servlet.getServletRequest().getRemoteAddr());
+            }
+            return true;
+        }
+
+        @Override
+        public void afterHandshake(ServerHttpRequest request, ServerHttpResponse response,
+                                   WebSocketHandler handler, Exception exception) {
+            // Nothing to undo.
+        }
     }
 
     private record DevicePrincipal(String deviceId) implements Principal {
