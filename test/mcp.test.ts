@@ -21,6 +21,7 @@ interface Vault {
   edit(path: string, oldString: string, newString: string, replaceAll?: boolean): Promise<{ replaced: number }>;
   remove(path: string): Promise<string>;
   list(prefix?: string, since?: number): Promise<string[]>;
+  folders(prefix?: string): Promise<{ folder: string; notes: number; other: number }[]>;
   search(query: string, prefix?: string): Promise<string[]>;
   probe(): Promise<{ total: number; opened: number }>;
 }
