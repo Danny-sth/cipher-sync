@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const requestUrl = vi.hoisted(() => vi.fn());
 vi.mock('obsidian', async (orig) => ({ ...(await orig<typeof import('obsidian')>()), requestUrl }));
 
-import { AgentAccess, agentConfig, mcpUrl, obstacle } from '../src/agentAccess';
+import { AgentAccess, agentConfig, connectionLink, mcpUrl, obstacle } from '../src/agentAccess';
 import { VaultCipher } from '../src/crypto/VaultCipher';
 import { deriveKey } from '../src/crypto/VaultCrypto';
 import { SyncApiClient } from '../src/sync/SyncApiClient';
@@ -128,6 +128,12 @@ describe('the configuration for an AI agent', () => {
     expect(mcpUrl('wss://example.com')).toBe('https://example.com/mcp');
     expect(mcpUrl('')).toBeNull();
     expect(mcpUrl('https://example.com/ws')).toBeNull();
+  });
+
+  it('is one link with the address and the token', () => {
+    const link = new URL(connectionLink('wss://example.com/notes/ws', 'a+b/c d='));
+    expect(link.origin + link.pathname).toBe('https://example.com/notes/mcp');
+    expect(decodeURIComponent(link.hash)).toBe('#token=a+b/c d=');
   });
 
   it('holds the address and the token, and nothing of the key', () => {

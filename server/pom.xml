@@ -13,7 +13,7 @@
 
     <groupId>com.vaultsync</groupId>
     <artifactId>vault-sync-server</artifactId>
-    <version>4.0.0</version>
+    <version>4.1.0</version>
     <name>Vault Sync Server</name>
     <description>WebSocket-based file synchronization server for Obsidian</description>
 

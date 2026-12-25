@@ -2,7 +2,7 @@ import { App, Modal, PluginSettingTab, Setting, SettingDefinitionItem } from 'ob
 import type CipherSyncPlugin from './main';
 import { CipherSyncSettings, DEFAULT_SETTINGS } from './types';
 import { SyncFilter } from './sync/SyncFilter';
-import { agentConfig, mcpUrl } from './agentAccess';
+import { agentConfig, connectionLink } from './agentAccess';
 import { BRAND } from './ui/brand';
 import { BrandNotice } from './ui/notice';
 
@@ -110,7 +110,7 @@ export class CipherSyncSettingTab extends PluginSettingTab {
           },
           {
             name: 'Connect an agent',
-            desc: 'The address and the token an agent connects to this vault with, over MCP.',
+            desc: 'One link an agent connects to this vault by, over MCP.',
             aliases: ['mcp', 'claude', 'agent'],
             render: (setting) => {
               setting.addButton((button) =>
@@ -271,14 +271,12 @@ class AgentModal extends Modal {
   }
 
   onOpen(): void {
-    const address = mcpUrl(this.serverUrl) ?? '';
     this.setTitle('Connect an agent');
     this.contentEl.createEl('p', {
-      text: 'Give your agent the address and the token: it connects by itself, with nothing to install. An agent that is set up by a file takes the configuration instead.',
+      text: 'Copy the link and send it to your agent: the address of the server and the token are both in it, and Duq connects by it at once. An agent that is set up by a file takes the configuration instead. Whoever has either can read and change every note while AI access is on: keep them like a password.',
     });
-    this.addCopy('Address', address, address, 'Address copied.');
-    this.addCopy('Token', 'Whoever has it can read and change every note while AI access is on. Keep it like a password.', this.token, 'Token copied.');
-    this.addCopy('Configuration', 'Both of them, as an entry for the MCP settings of an agent.', agentConfig(this.serverUrl, this.token), 'Configuration copied.');
+    this.addCopy('Connection link', 'One line to paste to the agent.', connectionLink(this.serverUrl, this.token), 'Link copied.');
+    this.addCopy('Configuration', 'An entry for the MCP settings of Claude Code, Codex and others.', agentConfig(this.serverUrl, this.token), 'Configuration copied.');
   }
 
   private addCopy(name: string, desc: string, text: string, copied: string): void {
