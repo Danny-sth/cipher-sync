@@ -1,7 +1,7 @@
 {
   "name": "cipher-sync",
-  "version": "3.6.6",
-  "description": "Sync your vault across devices in real time: self-hosted, end-to-end encrypted, through your own zero-knowledge server, with access for your AI agents over MCP.",
+  "version": "3.6.7",
+  "description": "Give your AI agents your vault over MCP, even with Obsidian closed, and sync it across devices in real time: self-hosted, end-to-end encrypted, through your own zero-knowledge server.",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",

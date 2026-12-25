@@ -4,18 +4,19 @@
 [![Release](https://img.shields.io/github/v/release/Danny-sth/cipher-sync)](https://github.com/Danny-sth/cipher-sync/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Real-time sync for [Obsidian](https://obsidian.md) through a server you run yourself, with
-end-to-end encryption of both file content **and file names**, and access to the vault for
-your AI agents.
+Your [Obsidian](https://obsidian.md) vault for your AI agents and on all your devices, in real
+time, through a server you run yourself, with end-to-end encryption of both file content
+**and file names**.
 
-Edit a note on your laptop and it is on your phone a moment later. The server in the middle
-only ever stores ciphertext: it cannot read your notes, and it cannot even see what they are
-called.
-
-The same server is where your agents reach the vault. OpenClaw, Claude Code, Codex, Antigravity, [Duq](https://github.com/duq-ecosystem/duq), Hermes
+OpenClaw, Claude Code, Codex, Antigravity, [Duq](https://github.com/duq-ecosystem/duq), Hermes
 or any other agent that speaks [MCP](https://modelcontextprotocol.io) can read, search and edit
-your notes from anywhere, at any hour, with Obsidian closed on every device. Decryption happens
-next to the agent, so the server still sees nothing. [How to connect an agent](#give-ai-agents-access-to-the-vault).
+your notes from anywhere, at any hour, with Obsidian closed on every device. What an agent
+writes appears on your devices like an edit of your own.
+[How to connect an agent](#give-ai-agents-access-to-the-vault).
+
+The same server keeps your devices in step: edit a note on your laptop and it is on your phone
+a moment later. It only ever stores ciphertext: it cannot read your notes, and it cannot even
+see what they are called. Decryption happens on your devices and next to the agent.
 
 ![A line typed on the laptop appears on the phone, and a checkbox ticked on the phone appears on the laptop](docs/screenshots/demo.gif)
 
@@ -23,10 +24,10 @@ next to the agent, so the server still sees nothing. [How to connect an agent](#
 
 ## Features
 
+- **Open to your AI agents.** An MCP server gives OpenClaw, Claude Code, Codex, Antigravity, [Duq](https://github.com/duq-ecosystem/duq), Hermes and other agents the notes: read, search, write, edit. It works against the sync server, so Obsidian does not have to be running, and the server still sees only ciphertext.
 - **Real-time, both ways.** Changes travel over a WebSocket as you make them, on desktop and mobile.
 - **End-to-end encrypted.** AES-256-GCM on the device, before upload. Content, file names and folder names.
 - **Zero-knowledge server.** The key is derived on your devices and never sent anywhere.
-- **Open to your AI agents.** An MCP server gives OpenClaw, Claude Code, Codex, Antigravity, [Duq](https://github.com/duq-ecosystem/duq), Hermes and other agents the notes: read, search, write, edit. It works against the sync server, so Obsidian does not have to be running, and the server still sees only ciphertext.
 - **Works offline.** Edits and deletions made offline are queued and pushed when the connection returns.
 - **No silent overwrites.** When two devices change the same file, the losing version is kept as a `(conflict …)` copy.
 - **Safe deletions.** A file is removed only when the server recorded its deletion. A file that is merely missing is never treated as deleted.

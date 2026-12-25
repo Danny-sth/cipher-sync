@@ -1,9 +1,9 @@
 {
   "id": "cipher-sync",
   "name": "Cipher Sync",
-  "version": "3.6.6",
+  "version": "3.6.7",
   "minAppVersion": "1.13.0",
-  "description": "Sync your vault across devices in real time: self-hosted, end-to-end encrypted, through your own zero-knowledge server, with access for your AI agents over MCP.",
+  "description": "Give your AI agents your vault over MCP, even with Obsidian closed, and sync it across devices in real time: self-hosted, end-to-end encrypted, through your own zero-knowledge server.",
   "author": "Denis Kudinov",
   "authorUrl": "https://github.com/Danny-sth",
   "isDesktopOnly": false
