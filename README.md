@@ -201,6 +201,10 @@ another device of yours; what you write on a device the agent can read a moment 
 
 ### Connect an agent
 
+The bridge is one part of three: it needs [your own sync server](#1-run-the-server) and a vault
+that the [plugin](#2-install-the-plugin) has encrypted and synced there. If you came here from a
+list of MCP servers, begin with [Getting started](#getting-started).
+
 You need [Node.js](https://nodejs.org) 20 or newer where the agent runs, and four values:
 
 | Setting | Value |

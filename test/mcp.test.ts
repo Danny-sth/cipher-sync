@@ -282,7 +282,7 @@ describe('мост MCP: настройка', () => {
 
   it('чего не хватает — названо поимённо', () => {
     expect(() => loadConfig({ VAULT_MCP_URL: 'https://vault.example/mcp' }, emptyHome())).toThrow(ConfigError);
-    expect(() => loadConfig({ VAULT_MCP_URL: 'https://vault.example/mcp' }, emptyHome())).toThrow(/VAULT_MCP_TOKEN[\s\S]*VAULT_PASSPHRASE and VAULT_SALT_B64/);
+    expect(() => loadConfig({ VAULT_MCP_URL: 'https://vault.example/mcp' }, emptyHome())).toThrow(/VAULT_MCP_TOKEN[\s\S]*VAULT_PASSPHRASE and VAULT_SALT_B64[\s\S]*cipher-sync#getting-started/);
   });
 
   it('настройки читаются из файлов папки настроек', () => {

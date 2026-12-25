@@ -46,7 +46,8 @@ export function loadConfig(env, home) {
   if (!url) missing.push(`VAULT_MCP_URL: the address of the server's /mcp endpoint (or file ${join(dir, 'mcp-url')})`);
   if (!token) missing.push(`VAULT_MCP_TOKEN: the server's MCP token (or file ${join(dir, 'mcp-token')})`);
   if (!passphrase || !salt) missing.push(`VAULT_PASSPHRASE and VAULT_SALT_B64: the passphrase and salt from the plugin's settings (or file ${join(dir, 'key.txt')})`);
-  if (missing.length) throw new ConfigError('Not configured:\n  ' + missing.join('\n  '));
+  if (missing.length) throw new ConfigError('Not configured:\n  ' + missing.join('\n  ') +
+    '\nIt needs your own Cipher Sync server and the plugin in Obsidian. How to set them up: https://github.com/Danny-sth/cipher-sync#getting-started');
   try { new URL(url); } catch { throw new ConfigError('VAULT_MCP_URL is not an address: ' + url); }
 
   const stateDir = env.VAULT_STATE_DIR || join(env.XDG_STATE_HOME || join(home, '.local', 'state'), 'cipher-sync-mcp');

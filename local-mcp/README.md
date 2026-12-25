@@ -8,6 +8,18 @@ The agent starts it as a stdio MCP server. It holds the vault key, shows the age
 and plaintext, and talks to your sync server only in encrypted names and blobs. Obsidian does
 not have to be running anywhere, and the server never sees a note.
 
+## Before you begin
+
+This package is one part of three. You also need:
+
+1. your own Cipher Sync server: [run the server](https://github.com/Danny-sth/cipher-sync#1-run-the-server);
+2. the Cipher Sync plugin in Obsidian, with encryption on: [install the plugin](https://github.com/Danny-sth/cipher-sync#2-install-the-plugin).
+
+The address and the MCP token come from the server, the passphrase and the salt from the plugin's
+settings, where **Copy configuration** under **AI agents** writes all of it for you.
+
+## Install
+
 ```bash
 npm install -g cipher-sync-mcp
 
