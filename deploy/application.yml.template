@@ -1,6 +1,8 @@
 # /opt/vault-sync/application.yml, rendered by install.sh from deploy/.env (secrets stay out of git).
 server:
   port: 8444
+  # This machine alone, unless ALLOW_FROM in deploy/.env names networks that may reach the port.
+  address: ${LISTEN}
 
 spring:
   datasource:

@@ -63,7 +63,8 @@ rm -rf "$OPT/commands"
 
 log "configuration"
 umask 077
-envsubst '${VAULT_SYNC_TOKEN} ${VAULT_SYNC_MCP_TOKEN}' < "$DEPLOY/application.yml.template" > "$OPT/application.yml.new"
+LISTEN=$([ -n "${ALLOW_FROM:-}" ] && echo 0.0.0.0 || echo 127.0.0.1); export LISTEN
+envsubst '${VAULT_SYNC_TOKEN} ${VAULT_SYNC_MCP_TOKEN} ${LISTEN}' < "$DEPLOY/application.yml.template" > "$OPT/application.yml.new"
 cmp -s "$OPT/application.yml.new" "$OPT/application.yml" 2>/dev/null && rm "$OPT/application.yml.new" || { mv "$OPT/application.yml.new" "$OPT/application.yml"; CFG_CHANGED=1; }
 umask 022
 
