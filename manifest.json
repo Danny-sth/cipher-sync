@@ -1,7 +1,7 @@
 {
   "id": "cipher-sync",
   "name": "Cipher Sync",
-  "version": "4.1.1",
+  "version": "4.2.0",
   "minAppVersion": "1.13.0",
   "description": "Sync your vault across devices in real time and give your AI agents access to it over MCP. Self-hosted, end-to-end encrypted: your server cannot read the notes unless you turn AI access on.",
   "author": "Denis Kudinov",

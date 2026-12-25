@@ -165,7 +165,7 @@ server's disk holds nothing but ciphertext. What changes is who has the key.
 |---|---|---|
 | Your devices | Have the key | Have the key |
 | The server's disk, database, logs and backups | Ciphertext, no key | Ciphertext, no key |
-| The server's memory | No key | The key, and the text of a note while an agent works with it |
+| The server's memory | No key | The key, the search index of the notes, and the text of a note while an agent works with it |
 | Can the server read your notes? | No | Yes, while access is on |
 | Can an AI agent? | No | Yes, with the token |
 
@@ -174,8 +174,8 @@ server's disk holds nothing but ciphertext. What changes is who has the key.
   connection that is not encrypted.
 - **After a restart of the server** the key is gone, and agents get no answer. The first of your
   devices with AI access on that connects brings the key again by itself.
-- **Turning it off** on any device makes the server forget the key at once. The other devices
-  do not bring it back.
+- **Turning it off** on any device makes the server forget the key and drop the search index at
+  once. The other devices do not bring it back.
 
 A wrong passphrase cannot damage your vault: if most of the server's data fails to decrypt,
 the plugin stops the sync instead of treating the vault as empty.
@@ -287,7 +287,7 @@ as above, and remove the program (`npm uninstall -g cipher-sync-mcp`) together w
 | Tool | What it does |
 |---|---|
 | `vault_list` | Lists note paths, by folder prefix, or only those changed since a moment; or the folders with the number of notes in each |
-| `vault_search` | Finds the notes that hold all the words of a query, in any grammatical form (English and Russian), best first, with the matching lines. `"Quotes"` look for a phrase |
+| `vault_search` | Finds the notes that hold all the words of a query, in any grammatical form (English and Russian), best first, with the matching lines, in milliseconds however large the vault is. `"Quotes"` look for a phrase |
 | `vault_read` | Reads a note, whole or by lines |
 | `vault_write` | Creates or overwrites a note |
 | `vault_edit` | Replaces an exact fragment and leaves the rest of the note untouched |
@@ -300,9 +300,9 @@ as above, and remove the program (`npm uninstall -g cipher-sync-mcp`) together w
 
 - **The token, and so the link, opens every note while access is on.** Keep it like a password. To replace it, put a
   new `VAULT_SYNC_MCP_TOKEN` into the server's settings and restart the server.
-- **Nothing readable is written down.** The server decrypts a note for the length of one call. A
-  search builds its index in memory and drops it with the answer. Swap and core dumps are off for the
-  server in the Docker and systemd setups of this repository.
+- **Nothing readable is written down.** The key and the search index are in the server's memory
+  alone, for as long as access is on. Swap and core dumps are off for the server in the Docker and
+  systemd setups of this repository.
 - **An agent's writes are signed like a device's**, so your devices accept them as your own.
 - **The configuration folder is read-only.** An agent cannot write to `.obsidian/`, so it
   cannot plant plugin code or change settings that Obsidian would trust.

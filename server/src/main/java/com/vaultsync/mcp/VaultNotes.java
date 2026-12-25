@@ -41,11 +41,10 @@ public class VaultNotes {
     private final FileRepository fileRepository;
     private final FileStorageService storage;
     private final SyncService syncService;
+    private final NoteIndex index;
 
     /** Changes made here go one at a time. */
     private final ReentrantLock writing = new ReentrantLock();
-    /** One search at a time: each holds the words of the whole vault in memory. */
-    private final ReentrantLock searching = new ReentrantLock();
 
     public record Note(String path, long mtime) {
     }
@@ -77,22 +76,7 @@ public class VaultNotes {
     }
 
     public NoteSearch.Result search(String query, String prefix) {
-        searching.lock();
-        try {
-            return access.withKey(key -> {
-                List<String> paths = listWith(key, prefix, null).stream().map(Note::path).filter(p -> p.endsWith(".md")).toList();
-                return NoteSearch.search(query, paths, path -> {
-                    try {
-                        Content content = open(key, path);
-                        return content == null ? null : new String(content.plain(), StandardCharsets.UTF_8);
-                    } catch (VaultCrypto.UndecryptableException e) {
-                        return null; // a file that is not this vault's: a device passes it over too
-                    }
-                });
-            });
-        } finally {
-            searching.unlock();
-        }
+        return index.search(query, prefix);
     }
 
     public void write(String path, byte[] plain) {

@@ -64,6 +64,8 @@ class AgentAccessTest {
     FileRepository files;
     @Autowired
     TombstoneRepository tombstones;
+    @Autowired
+    com.vaultsync.service.SyncService sync;
 
     private final HttpClient http = HttpClient.newHttpClient();
     private final ObjectMapper json = new ObjectMapper();
@@ -160,6 +162,76 @@ class AgentAccessTest {
         assertThat(call("vault_list", Map.of("prefix", "Архив/"))).isEqualTo("Архив/План.md");
     }
 
+    /** The index is kept between searches: whoever changes a note, the next search has to know. */
+    @Test
+    void findsWhatWasChangedAMomentAgoByAnAgentADeviceOrTheDisk() throws Exception {
+        open(KEY, true);
+        assertThat(call("vault_search", Map.of("query", "маяк"))).contains("no note holds");
+        call("vault_write", Map.of("path", "a.md", "content", "маяк один"));
+        assertThat(call("vault_search", Map.of("query", "маяк"))).isEqualTo("a.md:1: маяк один");
+        call("vault_edit", Map.of("path", "a.md", "old_string", "маяк", "new_string", "порт"));
+        assertThat(call("vault_search", Map.of("query", "маяк"))).contains("no note holds");
+        call("vault_move", Map.of("from", "a.md", "to", "b.md"));
+        assertThat(call("vault_search", Map.of("query", "порт"))).isEqualTo("b.md:1: порт один");
+
+        String path = VaultCrypto.encryptPath(KEY, "b.md");
+        byte[] blob = VaultCrypto.encryptBlob(KEY, "b.md", utf8("с телефона"));
+        assertThat(upload(path, blob).statusCode()).isEqualTo(200);
+        assertThat(call("vault_search", Map.of("query", "телефон"))).isEqualTo("b.md:1: с телефона");
+        assertThat(call("vault_search", Map.of("query", "порт"))).contains("no note holds");
+
+        Path onDisk = root.resolve("vault").resolve(path);
+        Files.write(onDisk, VaultCrypto.encryptBlob(KEY, "b.md", utf8("прямо на диске сервера")));
+        sync.indexPath(path);
+        assertThat(call("vault_search", Map.of("query", "диск"))).isEqualTo("b.md:1: прямо на диске сервера");
+        Files.delete(onDisk);
+        sync.indexDeletion(path);
+        assertThat(call("vault_search", Map.of("query", "диск"))).contains("no note holds");
+    }
+
+    @Test
+    void findsTheNotesThatWereThereBeforeTheKeyCame() throws Exception {
+        open(KEY, true);
+        call("vault_write", Map.of("path", "a.md", "content", "маяк"));
+        access.close();
+        assertThat(call("vault_search", Map.of("query", "маяк"))).contains("is off");
+        open(KEY, true);
+        assertThat(call("vault_search", Map.of("query", "маяк"))).isEqualTo("a.md:1: маяк");
+        access.forget();
+        assertThat(call("vault_search", Map.of("query", "маяк"))).contains("is locked");
+        open(KEY, false);
+        assertThat(call("vault_search", Map.of("query", "маяк"))).isEqualTo("a.md:1: маяк");
+    }
+
+    /** Searches, writes and the switch at once: no deadlock, no lost change. */
+    @Test
+    void keepsUpWhenEverythingHappensAtOnce() throws Exception {
+        open(KEY, true);
+        try (var threads = java.util.concurrent.Executors.newFixedThreadPool(6)) {
+            var work = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+            for (int t = 0; t < 3; t++) {
+                int writer = t;
+                work.add(threads.submit(() -> {
+                    for (int i = 0; i < 30; i++) {
+                        while (!call("vault_write", Map.of("path", writer + ".md", "content", "маяк" + i)).startsWith("ok")) Thread.onSpinWait();
+                    }
+                    return null;
+                }));
+                work.add(threads.submit(() -> {
+                    for (int i = 0; i < 60; i++) assertThat(call("vault_search", Map.of("query", "маяк" + i % 30))).doesNotContain("could not do this");
+                    return null;
+                }));
+            }
+            for (int i = 0; i < 20; i++) {
+                access.close();
+                open(KEY, true);
+            }
+            for (var each : work) each.get(60, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        assertThat(call("vault_search", Map.of("query", "маяк29")).split("\n")).containsExactlyInAnyOrder("0.md:1: маяк29", "1.md:1: маяк29", "2.md:1: маяк29");
+        assertThat(call("vault_search", Map.of("query", "маяк28"))).contains("no note holds");
+    }
+
     @Test
     void refusesPathsOutsideTheVaultAndObsidiansFolder() throws Exception {
         open(KEY, true);
@@ -240,6 +312,18 @@ class AgentAccessTest {
                 .method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofByteArray(body));
         if (token != null) request.header("X-Auth-Token", token);
         return http.send(request.build(), BodyHandlers.ofString());
+    }
+
+    /** What a device does: one chunk, then the end of the upload over the stored version. */
+    private HttpResponse<String> upload(String path, byte[] blob) throws Exception {
+        URI api = URI.create("http://localhost:" + port + "/api/");
+        http.send(HttpRequest.newBuilder(api.resolve("upload-chunk")).header("X-Auth-Token", SYNC_TOKEN).header("X-Upload-Id", "u1")
+                .header("X-Chunk-Index", "0").header("X-Chunk-Offset", "0").header("X-Device-Id", "phone").header("Content-Type", "application/octet-stream")
+                .POST(BodyPublishers.ofByteArray(blob)).build(), BodyHandlers.ofString());
+        return http.send(HttpRequest.newBuilder(api.resolve("upload-finalize")).header("X-Auth-Token", SYNC_TOKEN).header("X-Upload-Id", "u1")
+                .header("X-Path", java.net.URLEncoder.encode(path, StandardCharsets.UTF_8)).header("X-Hash", HashUtil.sha256(blob))
+                .header("X-Base-Hash", files.findById(path).orElseThrow().getHash()).header("X-Device-Id", "phone")
+                .POST(BodyPublishers.noBody()).build(), BodyHandlers.ofString());
     }
 
     private HttpResponse<String> rpc(String method, Map<String, ?> params, String token) throws Exception {

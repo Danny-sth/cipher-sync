@@ -8,6 +8,7 @@ import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "files")
+@EntityListeners(FileChanges.class)
 @Data
 @Builder
 @NoArgsConstructor

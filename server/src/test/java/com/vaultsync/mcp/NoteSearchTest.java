@@ -13,8 +13,16 @@ class NoteSearchTest {
 
     private final Map<String, String> vault = new TreeMap<>();
 
+    private NoteSearch.Result search(String query, String prefix) {
+        try (NoteSearch index = new NoteSearch()) {
+            vault.forEach((path, text) -> index.put(path, "", text));
+            index.refresh();
+            return index.search(query, prefix, (path, hash) -> vault.get(path));
+        }
+    }
+
     private List<String> find(String query) {
-        return NoteSearch.search(query, List.copyOf(vault.keySet()), vault::get).hits().stream()
+        return search(query, null).hits().stream()
                 .flatMap(hit -> hit.lines().isEmpty() ? java.util.stream.Stream.of(hit.path())
                         : hit.lines().stream().map(line -> hit.path() + ":" + line.number() + ": " + line.text()))
                 .toList();
@@ -45,7 +53,7 @@ class NoteSearchTest {
         vault.put("Биржа.md", "курсы");
         vault.put("C.md", "биржа, биржа и биржа");
 
-        assertThat(NoteSearch.search("биржа", List.copyOf(vault.keySet()), vault::get).hits())
+        assertThat(search("биржа", null).hits())
                 .extracting(NoteSearch.Hit::path).containsExactly("Биржа.md", "C.md", "A.md");
     }
 
@@ -83,7 +91,7 @@ class NoteSearchTest {
     void tellsHowManyNotesItFoundBeyondTheOnesItShows() {
         for (int i = 0; i < 40; i++) vault.put("N" + i + ".md", "маяк");
 
-        NoteSearch.Result result = NoteSearch.search("маяк", List.copyOf(vault.keySet()), vault::get);
+        NoteSearch.Result result = search("маяк", null);
         assertThat(result.total()).isEqualTo(40);
         assertThat(result.hits()).hasSize(15);
     }
@@ -94,5 +102,36 @@ class NoteSearchTest {
 
         assertThatThrownBy(() -> find(" ?! \"\"")).isInstanceOf(VaultException.class).hasMessageContaining("no word");
         assertThat(find("text\" AND (*:* [~")).containsExactly("A.md:1: text");
+    }
+
+    @Test
+    void showsTheThreeLinesWithTheMostWordsInTheirOrder() {
+        vault.put("A.md", "маяк\r\n\n  море\n" + "маяк\n".repeat(5) + "\tёжик, море и маяк\nпусто\nморе маяк");
+
+        assertThat(find("маяк море ежик")).containsExactly("A.md:1: маяк", "A.md:9: ёжик, море и маяк", "A.md:11: море маяк");
+    }
+
+    @Test
+    void looksOnlyUnderAPrefix() {
+        vault.put("A/x.md", "маяк");
+        vault.put("AB/x.md", "маяк");
+
+        assertThat(search("маяк", "A/").hits()).extracting(NoteSearch.Hit::path).containsExactly("A/x.md");
+        assertThat(search("маяк", "A").total()).isEqualTo(2);
+        assertThat(search("маяк", "").total()).isEqualTo(2);
+    }
+
+    @Test
+    void forgetsWhatANoteWasBefore() {
+        try (NoteSearch index = new NoteSearch()) {
+            index.put("A.md", "1", "старое");
+            index.put("B.md", "1", "старое");
+            index.put("A.md", "2", "новое");
+            index.remove("B.md");
+            index.refresh();
+
+            assertThat(index.search("старое", null, (path, hash) -> "старое").total()).isZero();
+            assertThat(index.search("новое", null, (path, hash) -> hash.equals("2") ? "новое" : null).hits()).hasSize(1);
+        }
     }
 }

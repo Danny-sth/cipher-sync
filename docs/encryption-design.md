@@ -67,9 +67,10 @@ Off by default. While it is off, the MCP endpoint answers every call with a refu
 - **Opening.** A device sends the 32-byte key to `PUT /api/agent-access?enable=true` over TLS (the plugin refuses a `ws://` address that is not this computer). The server accepts it only if it opens at least half of the stored names, which AES-GCM makes impossible for another key.
 - **Where the key is.** In one object in the server's memory ([`AgentAccess`](../server/src/main/java/com/vaultsync/mcp/AgentAccess.java)). It is not written to the disk, the database or the log. The systemd unit and the compose file keep the process out of swap and turn core dumps off. A test runs the whole server, works with a note and then looks for the key, the text and the name in every file and in the log.
 - **After a restart** access is on but locked. A device whose own switch is on brings the key when it connects (`PUT /api/agent-access`, without `enable`).
-- **Closing.** `DELETE /api/agent-access` overwrites the key and records that access is off, so that another device does not bring it back: it is answered with 409 and turns its own switch off.
+- **Closing.** `DELETE /api/agent-access` overwrites the key, drops the search index and records that access is off, so that another device does not bring it back: it is answered with 409 and turns its own switch off.
 - **The token of the MCP endpoint** is told only in answer to the right key. The sync token alone does not lead to it.
-- **Reading and writing.** A note is decrypted for the length of one call. What an agent writes is encrypted, stamped and stored as if a device had sent it. A search decrypts the notes one by one into an index in memory that is dropped with the answer.
+- **Reading and writing.** A note is decrypted for the length of one call. What an agent writes is encrypted, stamped and stored as if a device had sent it.
+- **Searching.** When the key comes, the server reads the notes once into an index in its memory ([`NoteIndex`](../server/src/main/java/com/vaultsync/mcp/NoteIndex.java)) and from then on takes in each changed file, so a search decrypts only the notes it shows. The index holds the words of the notes and their paths, readable, and is never written to the disk. It is dropped when access is turned off; as with any program, the memory it stood in is given back, not overwritten.
 
 What it costs: whoever takes over the running server, or gets the MCP token, can read the vault while access is on. No design in which a server gives readable notes to an agent avoids that.
 
