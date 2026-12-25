@@ -291,6 +291,7 @@ The four values can also be given one by one, as before connection keys:
 | `vault_write` | Creates or overwrites a note |
 | `vault_edit` | Replaces an exact fragment and leaves the rest of the note untouched |
 | `vault_append` | Adds text to the end of a note |
+| `vault_move` | Moves or renames a note or a file, never over another one |
 | `vault_delete` | Deletes a note |
 | `vault_read_file`, `vault_write_file` | Read and write attachments (images, PDF) as base64 |
 

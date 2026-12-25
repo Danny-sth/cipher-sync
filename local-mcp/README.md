@@ -29,7 +29,7 @@ VAULT_CONNECTION=cipher-sync-1... cipher-sync-mcp --check
 Then give the agent the command `cipher-sync-mcp` with the same environment variable.
 
 Tools: `vault_list`, `vault_search`, `vault_read`, `vault_write`, `vault_edit`, `vault_append`,
-`vault_delete`, `vault_read_file`, `vault_write_file`.
+`vault_move`, `vault_delete`, `vault_read_file`, `vault_write_file`.
 
 Setup, the list of settings and the security notes are in the
 [Cipher Sync README](https://github.com/Danny-sth/cipher-sync#give-ai-agents-access-to-the-vault).

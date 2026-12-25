@@ -56,7 +56,7 @@ describe('the bridge as an MCP server', () => {
   });
 
   it('describes every tool and every argument', () => {
-    expect(tools).toHaveLength(9);
+    expect(tools).toHaveLength(10);
     for (const tool of tools) {
       expect(tool.title, tool.name).toBeTruthy();
       expect(tool.description, tool.name).toBeTruthy();

@@ -112,6 +112,14 @@ export function createVault({ key, call, versions }) {
     throw new Error('write failed: the version kept moving');
   }
 
+  /** Deletes what `open` returned. The deletion is signed with the vault key, so devices apply it as the
+   *  user's own act (an unsigned mass deletion is held back by the plugin as a possible server fault). */
+  async function erase({ encPath, blob }) {
+    const hash = sha256(blob);
+    const r = await call('delete_blob', { path: encPath, proof: deletionProof(key, encPath, hash), hash });
+    if (!r.success) throw new Error('delete failed: ' + (r.error || 'unknown'));
+  }
+
   async function listPaths(prefix, sinceMs) {
     const r = await call('list_blobs', {});
     const out = [];
@@ -173,12 +181,37 @@ export function createVault({ key, call, versions }) {
       const real = checkWritablePath(path);
       const cur = await open(real);
       if (!cur) throw new Error('delete failed: not found: ' + real);
-      // The deletion is signed with the vault key, so devices apply it as the user's own act
-      // (an unsigned mass deletion is held back by the plugin as a possible server fault).
-      const hash = sha256(cur.blob);
-      const r = await call('delete_blob', { path: cur.encPath, proof: deletionProof(key, cur.encPath, hash), hash });
-      if (!r.success) throw new Error('delete failed: ' + (r.error || 'unknown'));
+      await erase(cur);
       return real;
+    },
+
+    /**
+     * Gives a file another path. The new path is written before the old one is deleted, so a move
+     * that breaks off leaves both and never neither.
+     */
+    async move(from, to) {
+      const source = checkWritablePath(from);
+      const target = checkWritablePath(to);
+      if (target.endsWith('/')) throw new Error('`to` is the whole new path, with the name of the file: ' + target);
+      if (source === target) throw new Error('`from` and `to` are the same path: ' + source);
+      // On macOS and Windows both names are one file, and deleting the old one would delete the note.
+      if (source.normalize('NFC').toLowerCase() === target.normalize('NFC').toLowerCase()) {
+        throw new Error('the paths differ only in upper and lower case, which some devices take for one file: rename it to another name first');
+      }
+      const cur = await open(source);
+      if (!cur) throw new Error('not found: ' + source);
+      if (await open(target)) throw new Error('there already is a file at ' + target + ': nothing was moved');
+      await store(target, cur.plain);
+      const now = await open(source);
+      if (!now?.blob.equals(cur.blob)) {
+        throw new Error(`${source} was changed or deleted by another device during the move. It was left as it is, and ${target} holds the text from before that change`);
+      }
+      try {
+        await erase(now);
+      } catch (e) {
+        throw new Error(`${target} was written, but ${source} is still there: ${e.message}`);
+      }
+      return { from: source, to: target };
     },
 
     list(prefix = '', sinceMs) {

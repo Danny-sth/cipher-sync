@@ -20,6 +20,7 @@ interface Vault {
   append(path: string, bytes: Buffer): Promise<{ path: string; size: number }>;
   edit(path: string, oldString: string, newString: string, replaceAll?: boolean): Promise<{ replaced: number }>;
   remove(path: string): Promise<string>;
+  move(from: string, to: string): Promise<{ from: string; to: string }>;
   list(prefix?: string, since?: number): Promise<string[]>;
   folders(prefix?: string): Promise<{ folder: string; notes: number; other: number }[]>;
   search(query: string, prefix?: string): Promise<string[]>;
@@ -138,6 +139,64 @@ describe('мост MCP: заметки', () => {
 
     expect(server.deletions).toEqual([{ path, proof: deletionProof(key, path, hash), hash }]);
     await expect(vault.read('note.md')).rejects.toThrow('not found: note.md');
+  });
+
+  it('перенос меняет путь, а содержимое остаётся; старый путь удалён с подписью', async () => {
+    const bytes = Buffer.from([0, 255, 10, 200]);
+    await vault.write('Inbox/scan.pdf', bytes);
+    const old = encryptPath(key, 'Inbox/scan.pdf');
+    const hash = sha256(server.files.get(old)!.blob);
+
+    expect(await vault.move('Inbox/scan.pdf', 'Работа/Скан 1.pdf')).toEqual({ from: 'Inbox/scan.pdf', to: 'Работа/Скан 1.pdf' });
+
+    expect(await vault.list()).toEqual(['Работа/Скан 1.pdf']);
+    expect(await vault.read('Работа/Скан 1.pdf')).toEqual(bytes);
+    expect(server.deletions).toEqual([{ path: old, proof: deletionProof(key, old, hash), hash }]);
+  });
+
+  it('перенос туда и обратно: удалённый путь снова принимает заметку', async () => {
+    await vault.write('a.md', utf8('text'));
+    await vault.move('a.md', 'b.md');
+    await vault.move('b.md', 'a.md');
+
+    expect((await vault.read('a.md')).toString()).toBe('text');
+    expect(await vault.list()).toEqual(['a.md']);
+  });
+
+  it('перенос, который испортил бы чужое, не делает ничего', async () => {
+    await vault.write('a.md', utf8('a'));
+    await vault.write('b.md', utf8('b'));
+
+    await expect(vault.move('a.md', 'b.md')).rejects.toThrow('already is a file at b.md');
+    await expect(vault.move('a.md', 'A.md')).rejects.toThrow('upper and lower case');
+    await expect(vault.move('a.md', 'a.md')).rejects.toThrow('the same path');
+    await expect(vault.move('a.md', 'Projects/')).rejects.toThrow('the whole new path');
+    await expect(vault.move('no.md', 'c.md')).rejects.toThrow('not found: no.md');
+    await expect(vault.move('a.md', '.obsidian/a.md')).rejects.toThrow('read-only');
+    await expect(vault.move('.obsidian/app.json', 'c.json')).rejects.toThrow('read-only');
+
+    expect(await vault.list()).toEqual(['a.md', 'b.md']);
+    expect((await vault.read('b.md')).toString()).toBe('b');
+    expect(server.deletions).toEqual([]);
+  });
+
+  it('заметка, которую во время переноса правят или не удаётся удалить, не теряется', async () => {
+    await vault.write('a.md', utf8('before'));
+    const other = createVault({ key, call: server.call, versions: new Map(versions) }) as Vault;
+    let meddle = true;
+    vault = createVault({ key, versions, call: async (name: string, args: Record<string, unknown>) => {
+      const r = await server.call(name, args);
+      if (name === 'put_blob' && meddle) { meddle = false; await other.write('a.md', utf8('after')); }
+      return r;
+    } });
+    await expect(vault.move('a.md', 'b.md')).rejects.toThrow('was changed or deleted by another device');
+    expect((await vault.read('a.md')).toString()).toBe('after');
+    expect((await vault.read('b.md')).toString()).toBe('before');
+
+    vault = createVault({ key, versions, call: async (name: string, args: Record<string, unknown>) =>
+      name === 'delete_blob' ? { success: false, error: 'disk' } : server.call(name, args) });
+    await expect(vault.move('a.md', 'c.md')).rejects.toThrow('c.md was written, but a.md is still there');
+    expect((await vault.read('a.md')).toString()).toBe('after');
   });
 
   it('список отдаёт настоящие пути по префиксу, а с since — только изменённые, новые первыми', async () => {
