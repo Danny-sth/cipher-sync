@@ -7,8 +7,10 @@ import com.vaultsync.repository.SyncMetaRepository;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
+import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -34,10 +36,17 @@ public class AgentAccess {
 
     private final SyncMetaRepository syncMetaRepository;
     private final FileRepository fileRepository;
+    private final ApplicationEventPublisher events;
 
     /** Work with the key holds the read lock, so the key is never wiped under a write in progress. */
     private final ReadWriteLock lock = new ReentrantReadWriteLock();
     private byte[] key;
+    /** Which key it is, counted from one: another key is another number. */
+    private long keyNumber;
+
+    /** Published after the key has come or gone; what that left is told by {@link #openKey()}. */
+    record Changed() {
+    }
 
     public enum State {
         /** The user has not turned access on, or has turned it off. */
@@ -76,6 +85,7 @@ public class AgentAccess {
         try {
             if (!enable && !enabled()) throw new DisabledException();
             if (candidate.length != VaultCrypto.KEY_LENGTH || !opensVault(candidate)) throw new WrongKeyException();
+            if (key == null || !MessageDigest.isEqual(key, candidate)) keyNumber++;
             wipe();
             key = candidate.clone();
             if (enable) saveEnabled(true);
@@ -83,6 +93,7 @@ public class AgentAccess {
             lock.writeLock().unlock();
         }
         log.info("AI access: open");
+        events.publishEvent(new Changed());
     }
 
     /** Turns access off for every device and forgets the key. */
@@ -95,6 +106,17 @@ public class AgentAccess {
             lock.writeLock().unlock();
         }
         log.info("AI access: off");
+        events.publishEvent(new Changed());
+    }
+
+    /** The number of the key that is held, or 0 while there is none. What was read with one key ends with it. */
+    long openKey() {
+        lock.readLock().lock();
+        try {
+            return key == null ? 0 : keyNumber;
+        } finally {
+            lock.readLock().unlock();
+        }
     }
 
     /** Runs work that needs the key. The key must not be kept after it returns. */

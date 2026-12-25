@@ -12,6 +12,9 @@ public interface FileRepository extends JpaRepository<FileRecord, String> {
 
     List<FileRecord> findBySeqGreaterThan(long seq);
 
+    @Query("SELECT f.path FROM FileRecord f")
+    List<String> findAllPaths();
+
     @Query("SELECT COALESCE(MAX(f.seq), 0) FROM FileRecord f")
     long findMaxSeq();
 }
