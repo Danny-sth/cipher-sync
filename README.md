@@ -216,6 +216,9 @@ Install the bridge:
 npm install -g cipher-sync-mcp
 ```
 
+It is listed in the [MCP Registry](https://registry.modelcontextprotocol.io) as
+`io.github.Danny-sth/cipher-sync-mcp`, so an agent that installs servers from there finds it by name.
+
 Check the four values before touching the agent:
 
 ```bash

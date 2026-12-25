@@ -1,6 +1,6 @@
 {
   "name": "cipher-sync",
-  "version": "3.7.1",
+  "version": "3.7.2",
   "description": "Give your AI agents your vault over MCP, even with your devices off, and sync it across devices in real time: self-hosted, end-to-end encrypted, through your own zero-knowledge server.",
   "main": "main.js",
   "scripts": {

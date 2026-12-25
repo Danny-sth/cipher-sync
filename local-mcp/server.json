@@ -1,0 +1,56 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Danny-sth/cipher-sync-mcp",
+  "title": "Cipher Sync",
+  "description": "Your end-to-end encrypted Obsidian vault for AI agents. Needs your own Cipher Sync server.",
+  "version": "3.7.2",
+  "websiteUrl": "https://github.com/Danny-sth/cipher-sync#give-ai-agents-access-to-the-vault",
+  "repository": {
+    "url": "https://github.com/Danny-sth/cipher-sync",
+    "source": "github",
+    "subfolder": "local-mcp"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "cipher-sync-mcp",
+      "version": "3.7.2",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "VAULT_MCP_URL",
+          "description": "Address of the /mcp endpoint of your own Cipher Sync server",
+          "isRequired": true,
+          "isSecret": false,
+          "placeholder": "https://your-domain/mcp"
+        },
+        {
+          "name": "VAULT_MCP_TOKEN",
+          "description": "The MCP token of your server (VAULT_SYNC_MCP_TOKEN)",
+          "isRequired": true,
+          "isSecret": true
+        },
+        {
+          "name": "VAULT_PASSPHRASE",
+          "description": "The vault passphrase, as in the plugin's settings",
+          "isRequired": true,
+          "isSecret": true
+        },
+        {
+          "name": "VAULT_SALT_B64",
+          "description": "The vault salt, as in the plugin's settings",
+          "isRequired": true,
+          "isSecret": true
+        },
+        {
+          "name": "VAULT_EDGE_TOKEN",
+          "description": "Only if a reverse proxy in front of the server asks for X-Auth-Token",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}
