@@ -15,19 +15,18 @@ This package is one part of three. You also need:
 1. your own Cipher Sync server: [run the server](https://github.com/Danny-sth/cipher-sync#1-run-the-server);
 2. the Cipher Sync plugin in Obsidian, with encryption on: [install the plugin](https://github.com/Danny-sth/cipher-sync#2-install-the-plugin).
 
-The address and the MCP token come from the server, the passphrase and the salt from the plugin's
-settings, where **Copy configuration** under **AI agents** writes all of it for you.
+Then the plugin gives you one connection key: in its settings, under **AI agents**, press
+**Connect**, then **Copy key**. It opens the whole vault, so keep it like a password.
 
 ## Install
 
 ```bash
 npm install -g cipher-sync-mcp
 
-VAULT_MCP_URL=https://your-domain/mcp VAULT_MCP_TOKEN=... VAULT_PASSPHRASE=... VAULT_SALT_B64=... \
-  cipher-sync-mcp --check
+VAULT_CONNECTION=cipher-sync-1... cipher-sync-mcp --check
 ```
 
-Then give the agent the command `cipher-sync-mcp` with the same four environment variables.
+Then give the agent the command `cipher-sync-mcp` with the same environment variable.
 
 Tools: `vault_list`, `vault_search`, `vault_read`, `vault_write`, `vault_edit`, `vault_append`,
 `vault_delete`, `vault_read_file`, `vault_write_file`.

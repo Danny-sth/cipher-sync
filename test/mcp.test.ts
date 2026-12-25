@@ -294,6 +294,15 @@ describe('мост MCP: настройка', () => {
     expect(loadConfig({ VAULT_CONFIG_DIR: dir }, emptyHome())).toMatchObject({ url: 'https://vault.example/mcp', token: 'file-token', passphrase: 'from file', salt: 'c2FsdA==' });
   });
 
+  it('ключ подключения читается из файла, а значения из окружения важнее него', () => {
+    const dir = emptyHome();
+    const key = 'cipher-sync-1.' + Buffer.from(JSON.stringify({ url: 'https://key.example/mcp', token: 'k', passphrase: 'kp', salt: 'c2FsdA==' })).toString('base64url');
+    writeFileSync(join(dir, 'connection'), key + '\n', { mode: 0o600 });
+
+    expect(loadConfig({ VAULT_CONFIG_DIR: dir }, emptyHome())).toMatchObject({ url: 'https://key.example/mcp', token: 'k', passphrase: 'kp' });
+    expect(loadConfig({ ...full, VAULT_CONFIG_DIR: dir }, emptyHome())).toMatchObject({ url: 'https://vault.example/mcp', token: 't', passphrase: 'p' });
+  });
+
   it.skipIf(process.platform === 'win32')('файл с ключом, открытый другим пользователям, не принимается', () => {
     const dir = emptyHome();
     const file = join(dir, 'key.txt');

@@ -2,7 +2,8 @@ import { App, ButtonComponent, Modal, PluginSettingTab, Setting, SettingDefiniti
 import type CipherSyncPlugin from './main';
 import { CipherSyncSettings, DEFAULT_SETTINGS } from './types';
 import { SyncFilter } from './sync/SyncFilter';
-import { agentConfig, missingForAgent } from './agentConfig';
+import { agentConfig, connectionKey, missingForAgent } from './agentConfig';
+import { SyncApiClient } from './sync/SyncApiClient';
 import { BRAND } from './ui/brand';
 import { BrandNotice } from './ui/notice';
 
@@ -100,10 +101,10 @@ export class CipherSyncSettingTab extends PluginSettingTab {
         items: [
           {
             name: 'Connect an agent',
-            desc: 'Copy a ready configuration that gives an AI agent this vault over MCP. The agent needs the cipher-sync-mcp command installed; the plugin page says how.',
+            desc: 'Copy one connection key and paste it where your agent asks for it: the agent gets this vault over MCP. The key opens the whole vault, so keep it like a password.',
             aliases: ['mcp', 'claude', 'agent'],
             render: (setting) => {
-              setting.addButton((button) => button.setButtonText('Copy configuration').onClick(() => this.connectAgent()));
+              setting.addButton((button) => button.setButtonText('Connect').onClick(() => void this.connectAgent()));
             },
           },
         ],
@@ -200,16 +201,21 @@ export class CipherSyncSettingTab extends PluginSettingTab {
       );
   }
 
-  private connectAgent(): void {
-    const missing = missingForAgent(this.plugin.settings);
+  private async connectAgent(): Promise<void> {
+    const { settings } = this.plugin;
+    const missing = missingForAgent(settings);
     if (missing !== null) {
       new BrandNotice(BRAND, 'warning', missing);
       return;
     }
-    new AgentModal(this.app, async (mcpToken, clipboard) => {
-      await clipboard.writeText(agentConfig(this.plugin.settings, mcpToken));
-      new BrandNotice(BRAND, 'success', 'Configuration copied. Paste it into the MCP settings of your agent.');
-    }).open();
+    let mcpToken: string | null;
+    try {
+      mcpToken = await new SyncApiClient(settings).agentToken();
+    } catch (error) {
+      new BrandNotice(BRAND, 'error', `Cannot reach the server: ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+    new AgentModal(this.app, settings, mcpToken).open();
   }
 
   private async generateSalt(): Promise<void> {
@@ -221,44 +227,61 @@ export class CipherSyncSettingTab extends PluginSettingTab {
   }
 }
 
-/** Asks for the server's MCP token, which the plugin neither has nor keeps, and copies the configuration. */
+/** Copies the connection key of the vault, alone or inside a configuration. */
 class AgentModal extends Modal {
+  /** @param mcpToken - null when the server is too old to tell it: then it is asked for. */
   constructor(
     app: App,
-    private readonly onCopy: (mcpToken: string, clipboard: Clipboard) => Promise<void>
+    private readonly settings: CipherSyncSettings,
+    private readonly mcpToken: string | null
   ) {
     super(app);
   }
 
   onOpen(): void {
-    let token = '';
+    let token = this.mcpToken ?? '';
+    const copyButtons: ButtonComponent[] = [];
     this.setTitle('Connect an agent');
+    const steps = this.contentEl.createEl('ol');
+    steps.createEl('li', { text: 'Press "Copy key".' });
+    steps.createEl('li', { text: 'Paste it where your agent asks for the connection key. In Duq: Connectors, Add connector, Cipher Sync, then Save.' });
+    steps.createEl('li', { text: 'An agent that is set up by a configuration file takes "Copy configuration" instead. It needs the cipher-sync-mcp command installed.' });
     this.contentEl.createEl('p', {
-      text: 'The configuration contains the passphrase and the salt: whoever has it can read the whole vault. Paste it only on a computer you trust.',
+      text: 'The key holds the server address, its MCP token, the passphrase and the salt. Whoever has it can read and change every note, so keep it like a password: do not send it in chats, and paste it only where you trust the agent.',
     });
+    if (this.mcpToken === null) {
+      new Setting(this.contentEl)
+        .setName('MCP token')
+        .setDesc('VAULT_SYNC_MCP_TOKEN from the settings of your server. A server of version 3.8.0 or newer fills it in by itself.')
+        .addText((text) => {
+          text.inputEl.type = 'password';
+          text.onChange((value) => {
+            token = value.trim();
+            for (const button of copyButtons) button.setDisabled(token === '');
+          });
+        });
+    }
+    const copy = async (text: string, copied: string): Promise<void> => {
+      // Settings may be a window of their own; only the window in focus may write to the clipboard.
+      await this.contentEl.win.navigator.clipboard.writeText(text);
+      new BrandNotice(BRAND, 'success', copied);
+      this.close();
+    };
     new Setting(this.contentEl)
-      .setName('MCP token')
-      .setDesc('VAULT_SYNC_MCP_TOKEN from the settings of your server. It is not stored here.')
-      .addText((text) => {
-        text.inputEl.type = 'password';
-        text.onChange((value) => {
-          token = value.trim();
-          copy.setDisabled(token === '');
-        });
+      .addButton((button) => {
+        copyButtons.push(button);
+        button
+          .setButtonText('Copy configuration')
+          .onClick(() => copy(agentConfig(this.settings, token), 'Configuration copied. Paste it into the MCP settings of your agent.'));
+      })
+      .addButton((button) => {
+        copyButtons.push(button);
+        button
+          .setButtonText('Copy key')
+          .setCta()
+          .onClick(() => copy(connectionKey(this.settings, token), 'Connection key copied. Paste it where the agent asks for it.'));
       });
-    const buttons = new Setting(this.contentEl).addButton((button) => button.setButtonText('Cancel').onClick(() => this.close()));
-    let copy!: ButtonComponent;
-    buttons.addButton((button) => {
-      copy = button
-        .setButtonText('Copy')
-        .setCta()
-        .setDisabled(true)
-        .onClick(async () => {
-          // Settings may be a window of their own; only the window in focus may write to the clipboard.
-          await this.onCopy(token, this.contentEl.win.navigator.clipboard);
-          this.close();
-        });
-    });
+    for (const button of copyButtons) button.setDisabled(token === '');
   }
 
   onClose(): void {

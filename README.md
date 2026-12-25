@@ -205,16 +205,13 @@ The bridge is one part of three: it needs [your own sync server](#1-run-the-serv
 that the [plugin](#2-install-the-plugin) has encrypted and synced there. If you came here from a
 list of MCP servers, begin with [Getting started](#getting-started).
 
-You need [Node.js](https://nodejs.org) 20 or newer where the agent runs, and four values:
+You need [Node.js](https://nodejs.org) 20 or newer where the agent runs, and one **connection
+key**. In the plugin's settings, under **AI agents**, press **Connect**, then **Copy key**. The key
+holds the server's address, its MCP token, the passphrase and the salt, so **it opens the whole
+vault: keep it like a password**.
 
-| Setting | Value |
-|---|---|
-| `VAULT_MCP_URL` | `https://your-domain/mcp`, the server's MCP endpoint |
-| `VAULT_MCP_TOKEN` | `VAULT_SYNC_MCP_TOKEN` from the server's `.env` |
-| `VAULT_PASSPHRASE` | The passphrase from the plugin's settings |
-| `VAULT_SALT_B64` | The salt from the plugin's settings |
-
-Install the bridge:
+If the agent installs the bridge itself and asks for `VAULT_CONNECTION`, paste the key there and
+you are done. Otherwise install the bridge:
 
 ```bash
 npm install -g cipher-sync-mcp
@@ -223,27 +220,22 @@ npm install -g cipher-sync-mcp
 It is listed in the [MCP Registry](https://registry.modelcontextprotocol.io) as
 `io.github.Danny-sth/cipher-sync-mcp`, so an agent that installs servers from there finds it by name.
 
-Check the four values before touching the agent:
+Check the key before touching the agent:
 
 ```bash
-VAULT_MCP_URL=https://your-domain/mcp VAULT_MCP_TOKEN=... VAULT_PASSPHRASE=... VAULT_SALT_B64=... \
-  cipher-sync-mcp --check
+VAULT_CONNECTION=cipher-sync-1... cipher-sync-mcp --check
 ```
 
 It answers `Connected to your-domain. The key opens 1153 of 1153 file names.`, or says what is
 wrong: the address, the token or the key.
 
-Then register the server with the agent. The plugin writes the configuration for you: in its
-settings, under **AI agents**, press **Copy configuration**, enter the MCP token, and paste the
-result into the agent's MCP settings. The address, the passphrase and the salt are filled in.
+Then register the server with the agent: **Copy configuration**, next to **Copy key**, gives the
+whole entry for the agent's MCP settings.
 
 By hand, in Claude Code:
 
 ```bash
-claude mcp add vault \
-  -e VAULT_MCP_URL=https://your-domain/mcp -e VAULT_MCP_TOKEN=... \
-  -e VAULT_PASSPHRASE=... -e VAULT_SALT_B64=... \
-  -- cipher-sync-mcp
+claude mcp add vault -e VAULT_CONNECTION=cipher-sync-1... -- cipher-sync-mcp
 ```
 
 In any other agent that takes MCP servers as a command with environment variables (OpenClaw,
@@ -256,24 +248,25 @@ configuration format:
     "vault": {
       "command": "cipher-sync-mcp",
       "env": {
-        "VAULT_MCP_URL": "https://your-domain/mcp",
-        "VAULT_MCP_TOKEN": "...",
-        "VAULT_PASSPHRASE": "...",
-        "VAULT_SALT_B64": "..."
+        "VAULT_CONNECTION": "cipher-sync-1..."
       }
     }
   }
 }
 ```
 
-To keep the secrets out of the agent's configuration, put them in files instead, readable by
-you alone (`chmod 600`; the bridge refuses a file that other users can read):
+To keep the key out of the agent's configuration, put it in the file
+`~/.config/vault-sync/connection`, readable by you alone (`chmod 600`; the bridge refuses a file
+that other users can read).
 
-| File in `~/.config/vault-sync/` | Content |
-|---|---|
-| `mcp-url` | The address of the MCP endpoint |
-| `mcp-token` | The MCP token |
-| `key.txt` | Two lines: `VAULT_PASSPHRASE=...` and `VAULT_SALT_B64=...` |
+The four values can also be given one by one, as before connection keys:
+
+| Variable | File in `~/.config/vault-sync/` | Value |
+|---|---|---|
+| `VAULT_MCP_URL` | `mcp-url` | `https://your-domain/mcp`, the server's MCP endpoint |
+| `VAULT_MCP_TOKEN` | `mcp-token` | `VAULT_SYNC_MCP_TOKEN` from the server's `.env` |
+| `VAULT_PASSPHRASE` | `key.txt`, a line `VAULT_PASSPHRASE=...` | The passphrase from the plugin's settings |
+| `VAULT_SALT_B64` | `key.txt`, a line `VAULT_SALT_B64=...` | The salt from the plugin's settings |
 
 ### What the agent can do
 
@@ -305,6 +298,8 @@ you alone (`chmod 600`; the bridge refuses a file that other users can read):
   bridge on a machine you trust as much as your own devices. The notes an agent reads also
   go to the model behind it: that is the point of connecting one, and it is your choice which.
 - **Keep the server at least as new as the bridge.** The bridge needs server 3.6.0 or newer.
+  From 3.8.0 the server gives its MCP token to your devices, which already hold the sync token; with
+  an older one the plugin asks you for it.
 
 ## Repository layout
 

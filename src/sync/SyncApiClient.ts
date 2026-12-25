@@ -184,6 +184,22 @@ export class SyncApiClient {
   }
 
   /**
+   * The token of the server's MCP endpoint, for the connection key of an AI agent.
+   * Null: the server is older than 3.8.0 and does not tell it.
+   */
+  async agentToken(): Promise<string | null> {
+    const response = await requestUrl({
+      url: `${this.baseUrl}/api/agent-token`,
+      method: 'GET',
+      headers: this.headers,
+      throw: false,
+    });
+    if (response.status === 404) return null;
+    if (response.status !== 200) throw new Error(`the server answered ${response.status}`);
+    return (response.json as { token: string }).token;
+  }
+
+  /**
    * Delete a file on the server.
    */
   async delete(path: string, signed?: SignedDeletion): Promise<number> {

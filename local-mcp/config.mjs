@@ -3,6 +3,8 @@
 // Every setting is an environment variable (the way an MCP client passes settings to a server
 // it starts) or a file in the configuration folder, ~/.config/vault-sync by default:
 //
+//   VAULT_CONNECTION   or file connection  the connection key the plugin copies: all four below in one
+//
 //   VAULT_MCP_URL      or file mcp-url     address of the server's /mcp endpoint
 //   VAULT_MCP_TOKEN    or file mcp-token   the server's MCP token
 //   VAULT_PASSPHRASE,  or file key.txt     the vault passphrase and salt, as in the plugin's
@@ -25,10 +27,22 @@ function readSecretFile(file) {
   return readFileSync(file, 'utf8').trim();
 }
 
-export function loadConfig(env, home) {
-  const dir = env.VAULT_CONFIG_DIR || join(home, '.config', 'vault-sync');
-  const fromFile = (name) => readSecretFile(join(dir, name));
+const KEY_PREFIX = 'cipher-sync-1.';
 
+/** What a connection key holds. The plugin writes it: connectionKey in src/agentConfig.ts. */
+function readConnectionKey(text) {
+  const key = text.trim();
+  if (key.startsWith(KEY_PREFIX)) {
+    try {
+      const { url, token, passphrase, salt } = JSON.parse(Buffer.from(key.slice(KEY_PREFIX.length), 'base64url').toString('utf8'));
+      if (url && token && passphrase && salt) return { url, token, passphrase, salt };
+    } catch { /* cut short or altered: the same answer as below */ }
+  }
+  throw new ConfigError('VAULT_CONNECTION is not a whole connection key. Copy it again in Obsidian: settings of Cipher Sync, AI agents, Connect.');
+}
+
+/** The four values given one by one: the way before connection keys. */
+function readSeparateSettings(env, dir, fromFile) {
   let passphrase = env.VAULT_PASSPHRASE;
   let salt = env.VAULT_SALT_B64;
   if (!passphrase || !salt) {
@@ -40,15 +54,27 @@ export function loadConfig(env, home) {
   }
   const url = env.VAULT_MCP_URL || fromFile('mcp-url');
   const token = env.VAULT_MCP_TOKEN || fromFile('mcp-token');
-  const edgeToken = env.VAULT_EDGE_TOKEN || fromFile('edge-token');
 
   const missing = [];
   if (!url) missing.push(`VAULT_MCP_URL: the address of the server's /mcp endpoint (or file ${join(dir, 'mcp-url')})`);
   if (!token) missing.push(`VAULT_MCP_TOKEN: the server's MCP token (or file ${join(dir, 'mcp-token')})`);
   if (!passphrase || !salt) missing.push(`VAULT_PASSPHRASE and VAULT_SALT_B64: the passphrase and salt from the plugin's settings (or file ${join(dir, 'key.txt')})`);
-  if (missing.length) throw new ConfigError('Not configured:\n  ' + missing.join('\n  ') +
+  if (missing.length) throw new ConfigError('Not configured. Give it VAULT_CONNECTION, the connection key from Obsidian: settings of Cipher Sync, AI agents, Connect.' +
+    '\nOr the values one by one, of which these are missing:\n  ' + missing.join('\n  ') +
     '\nIt needs your own Cipher Sync server and the plugin in Obsidian. How to set them up: https://github.com/Danny-sth/cipher-sync#getting-started');
+  return { url, token, passphrase, salt };
+}
+
+export function loadConfig(env, home) {
+  const dir = env.VAULT_CONFIG_DIR || join(home, '.config', 'vault-sync');
+  const fromFile = (name) => readSecretFile(join(dir, name));
+
+  // The environment goes before the files: values an agent was given beat a key kept in a file.
+  const separate = env.VAULT_MCP_URL || env.VAULT_MCP_TOKEN || env.VAULT_PASSPHRASE || env.VAULT_SALT_B64;
+  const connection = env.VAULT_CONNECTION || (separate ? null : fromFile('connection'));
+  const { url, token, passphrase, salt } = connection ? readConnectionKey(connection) : readSeparateSettings(env, dir, fromFile);
   try { new URL(url); } catch { throw new ConfigError('VAULT_MCP_URL is not an address: ' + url); }
+  const edgeToken = env.VAULT_EDGE_TOKEN || fromFile('edge-token');
 
   const stateDir = env.VAULT_STATE_DIR || join(env.XDG_STATE_HOME || join(home, '.local', 'state'), 'cipher-sync-mcp');
   return { url, token, edgeToken: edgeToken || null, passphrase, salt, stateDir };

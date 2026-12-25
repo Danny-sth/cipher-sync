@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { agentConfig, mcpUrl, missingForAgent } from '../src/agentConfig';
-import { loadConfig } from '../local-mcp/config.mjs';
+import { agentConfig, connectionKey, mcpUrl, missingForAgent } from '../src/agentConfig';
+import { ConfigError, loadConfig } from '../local-mcp/config.mjs';
 
 const settings = {
   serverUrl: 'wss://sync.example.com/ws',
@@ -28,6 +28,29 @@ describe('the configuration for an AI agent', () => {
       passphrase: settings.encryptionPassphrase,
       salt: settings.encryptionSaltB64,
     });
+  });
+
+  it('is one line that the bridge opens, whatever the passphrase is made of', () => {
+    const own = { ...settings, encryptionPassphrase: 'пароль 🔑 a+b/c=' };
+    const key = connectionKey(own, 'mcp-token');
+
+    expect(key).toMatch(/^cipher-sync-1\.[A-Za-z0-9_-]+$/);
+    expect(loadConfig({ VAULT_CONNECTION: ` ${key}\n` }, '/nonexistent')).toMatchObject({
+      url: 'https://sync.example.com/mcp',
+      token: 'mcp-token',
+      passphrase: own.encryptionPassphrase,
+      salt: own.encryptionSaltB64,
+    });
+  });
+
+  it('is refused when it was not copied whole, without repeating it', () => {
+    const key = connectionKey(settings, 'mcp-token');
+    for (const broken of [key.slice(0, -5), key.slice(5), 'mcp-token', 'cipher-sync-1.e30']) {
+      const load = () => loadConfig({ VAULT_CONNECTION: broken }, '/nonexistent');
+      expect(load).toThrow(ConfigError);
+      expect(load).toThrow('not a whole connection key');
+      expect(load).not.toThrow(broken);
+    }
   });
 
   it('is not offered until the server and the key are set', () => {

@@ -18,7 +18,7 @@ class SecurityConfigTest {
     /** 17.12.2026: /%61pi/list was routed to the file API by Spring MVC, past the "/api" check. */
     @ParameterizedTest
     @ValueSource(strings = {
-            "/api/list", "/%61pi/list", "/%2561pi/list", "/api;x=1/list", "//api/list", "/./api/list",
+            "/api/list", "/api/agent-token", "/%61pi/list", "/%2561pi/list", "/api;x=1/list", "//api/list", "/./api/list",
             "/ws/../api/list", "/ws/%2e%2e/api/list", "/mcp/..;/api/list", "/ws;/../api/list",
             "/actuator", "/actuator/env", "/actuator/healthz", "/wsx", "/mcpx", "/health", "/", "",
             "/.well-known/x", "/anything/else"})

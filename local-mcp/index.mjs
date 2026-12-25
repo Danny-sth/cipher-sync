@@ -29,6 +29,9 @@ Usage:
   cipher-sync-mcp --help
 
 Settings, as environment variables or as files in ~/.config/vault-sync:
+  VAULT_CONNECTION   file connection  the connection key: in Obsidian, settings of Cipher Sync,
+                                      AI agents, Connect. It holds the four values below
+
   VAULT_MCP_URL      file mcp-url     address of the server's /mcp endpoint
   VAULT_MCP_TOKEN    file mcp-token   the server's MCP token
   VAULT_PASSPHRASE   file key.txt     the vault passphrase and salt, as in the plugin's

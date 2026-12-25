@@ -28,13 +28,26 @@ export function missingForAgent(settings: AgentSettings): string | null {
   return null;
 }
 
+/** Tells a connection key from anything else pasted in its place; the digit is the format's version. */
+const KEY_PREFIX = 'cipher-sync-1.';
+
+/**
+ * Everything an agent needs to open the vault, as one line to paste. It is encoded, not encrypted:
+ * whoever has it can read and change the whole vault. The bridge reads it in local-mcp/config.mjs.
+ */
+export function connectionKey(settings: AgentSettings, mcpToken: string): string {
+  const bytes = new TextEncoder().encode(JSON.stringify({
+    url: mcpUrl(settings.serverUrl),
+    token: mcpToken,
+    passphrase: settings.encryptionPassphrase,
+    salt: settings.encryptionSaltB64,
+  }));
+  const base64 = btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));
+  return KEY_PREFIX + base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
 /** The entry for an agent's MCP configuration, in the format most agents share. */
 export function agentConfig(settings: AgentSettings, mcpToken: string): string {
-  const env = {
-    VAULT_MCP_URL: mcpUrl(settings.serverUrl),
-    VAULT_MCP_TOKEN: mcpToken,
-    VAULT_PASSPHRASE: settings.encryptionPassphrase,
-    VAULT_SALT_B64: settings.encryptionSaltB64,
-  };
+  const env = { VAULT_CONNECTION: connectionKey(settings, mcpToken) };
   return JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: BRIDGE_COMMAND, env } } }, null, 2);
 }
