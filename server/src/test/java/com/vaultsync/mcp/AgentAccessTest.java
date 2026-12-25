@@ -300,6 +300,7 @@ class AgentAccessTest {
         JsonNode hello = result(rpc("initialize", Map.of("protocolVersion", "2025-06-18", "capabilities", Map.of(),
                 "clientInfo", Map.of("name", "test", "version", "1")), MCP_TOKEN));
         assertThat(hello.get("instructions").asText()).contains("Projects/Roadmap.md");
+        assertThat(hello.get("serverInfo").get("name").asText()).isEqualTo("Cipher Sync");
         assertThat(hello.get("serverInfo").get("version").asText()).matches("\\d+\\.\\d+\\.\\d+");
     }
 
