@@ -94,27 +94,42 @@ export class SyncManager {
 
   async init(): Promise<void> {
     await this.localState.init();
-    await this.initCipher();
+    await this.initCipher(Boolean(this.settings.serverUrl || this.settings.token));
     // Obsidian loads plugins before it has indexed the vault: a baseline taken then holds
     // no vault files, and the first scan would report every one of them as new.
     this.app.workspace.onLayoutReady(() => { if (!this.destroyed) this.fileWatcher.start(10000); });
   }
 
+  /** The settings `this.cipher` was built from, so edits in the settings tab take effect on connect. */
+  private cipherConfig = '';
+
+  private currentCipherConfig(): string {
+    if (!this.settings.encryptionEnabled) return 'off';
+    return `on\0${this.settings.encryptionPassphrase}\0${this.settings.encryptionSaltB64}`;
+  }
+
+  /** True when encryption is on, so plaintext I/O is forbidden, yet no key could be derived. */
+  private get cipherMissing(): boolean {
+    return this.settings.encryptionEnabled && !this.cipher;
+  }
+
   /**
    * Build the session cipher from settings when E2EE is enabled. PBKDF2 derivation
-   * is async; the key is derived exactly once here. A misconfigured (missing
-   * passphrase/salt) encrypted setup is left as null and surfaced, rather than
-   * silently syncing plaintext.
+   * is async; the key is derived when needed. A misconfigured (missing passphrase/salt)
+   * encrypted setup is left as null and surfaced, rather than silently syncing plaintext.
    */
-  private async initCipher(): Promise<void> {
+  private async initCipher(notify = true): Promise<void> {
+    this.cipherConfig = this.currentCipherConfig();
     if (!this.settings.encryptionEnabled) {
       this.cipher = null;
       return;
     }
     if (!this.settings.encryptionPassphrase || !this.settings.encryptionSaltB64) {
       this.cipher = null;
-      console.error('[CipherSync] Encryption enabled but passphrase/salt missing — refusing to sync');
-      this.status.error('Encryption is on, but the passphrase or the salt is missing. Nothing is synced.');
+      if (notify) {
+        console.error('[CipherSync] Encryption enabled but passphrase/salt missing — refusing to sync');
+        this.status.error('Encryption is on, but the passphrase or the salt is missing. Nothing is synced.');
+      }
       return;
     }
     // Salt is user-editable: a non-base64 value makes atob throw and would otherwise
@@ -161,6 +176,7 @@ export class SyncManager {
   /** Encrypted server path → real vault path. Returns null if it can't be decrypted
    *  (a plaintext path from a non-encrypting writer) so the caller can skip it. */
   private toRealPath(serverPath: string): string | null {
+    this.assertCipherConsistent();
     if (!this.cipher) return serverPath;
     try {
       return this.cipher.decryptPath(serverPath);
@@ -190,6 +206,14 @@ export class SyncManager {
    */
   async connect(byUser = false): Promise<void> {
     if (this.connectionState === 'connected' || this.connectionState === 'connecting') {
+      return;
+    }
+    if (this.cipherConfig !== this.currentCipherConfig()) {
+      await this.initCipher(true);
+    } else if (this.cipherMissing && byUser) {
+      await this.initCipher(true);
+    }
+    if (this.cipherMissing) {
       return;
     }
 
@@ -534,6 +558,7 @@ export class SyncManager {
   }
 
   queueUploadByPath(path: string): void {
+    if (this.cipherMissing) return;
     if (this.remoteWrites.has(path)) return;
     if (!SyncFilter.shouldSync(path)) return;
 
@@ -550,6 +575,7 @@ export class SyncManager {
   }
 
   queueFileChange(file: TFile): void {
+    if (this.cipherMissing) return;
     if (this.remoteWrites.has(file.path)) return;
     if (!SyncFilter.shouldSync(file.path)) return;
 
@@ -566,6 +592,7 @@ export class SyncManager {
   }
 
   queueFileDelete(path: string): void {
+    if (this.cipherMissing) return;
     if (this.remoteWrites.has(path)) return;
     if (!SyncFilter.shouldSync(path)) return;
 

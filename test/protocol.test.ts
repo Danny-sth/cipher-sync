@@ -883,3 +883,40 @@ describe('вотчер не сканирует до готовой базы (19.
     expect(seen).toEqual(['new.md']);
   });
 });
+
+describe('отсутствие ключа в связке (31.12.2026: 1060 ошибок на старте и реконнект после ввода ключа)', () => {
+  it('при включённом шифровании без passphrase/salt стартовые события и connect ничего не шлют и не копят pending, а после ввода ключа connect подхватывает шифр без перезапуска', async () => {
+    const dev = new TestDevice(server, 'A');
+    Object.assign((dev as any).settings, {
+      serverUrl: 'wss://sync.example.com/ws',
+      token: 'secret-token',
+      encryptionEnabled: true,
+      encryptionPassphrase: '',
+      encryptionSaltB64: '',
+    });
+    await dev.writeLocal('a.md', 'alpha');
+    await dev.writeLocal('b.md', 'beta');
+
+    await dev.start();
+    await dev.emitVaultLoadCreates();
+    await dev.sm.connect(false);
+
+    expect(dev.sm.isConnected()).toBe(false);
+    expect(dev.local.pending.size).toBe(0);
+    expect(server.livePaths()).toEqual([]);
+
+    // Пользователь ввёл passphrase и salt в настройках и нажал Connect без перезапуска Obsidian.
+    Object.assign((dev as any).settings, {
+      encryptionPassphrase: 'correct horse battery staple',
+      encryptionSaltB64: btoa('0123456789abcdef'),
+    });
+    await dev.sm.connect(true);
+    await dev.flushDebounce();
+    await dev.emitVaultLoadCreates();
+
+    expect(dev.sm.isConnected()).toBe(true);
+    expect(dev.sm.sessionCipher).not.toBeNull();
+    expect(server.files.size).toBe(2);
+    dev.stop();
+  });
+});
