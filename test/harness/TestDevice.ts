@@ -79,6 +79,7 @@ class FakeStompClient {
   setMessageHandler(h: (msg: ServerMessage) => void): void { this.messageHandler = h; }
   setConnectionHandler(h: (state: string) => void): void { this.connectionHandler = h; }
   isConnected(): boolean { return this.connected; }
+  isActiveFor(_serverUrl: string, _token: string, _deviceId: string): boolean { return false; }
 
   /** Connect WITHOUT firing the auto catch-up chain — tests drive syncs explicitly
    *  so every await is deterministic. */

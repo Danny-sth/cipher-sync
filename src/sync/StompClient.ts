@@ -1,5 +1,6 @@
 import { Client, IMessage, StompSubscription } from '@stomp/stompjs';
 import {
+  DEFAULT_SETTINGS,
   ServerMessage,
   SyncResponse,
   ConnectionState
@@ -26,9 +27,9 @@ export interface StompClientOptions {
 }
 
 const DEFAULT_OPTIONS: StompClientOptions = {
-  reconnectDelayMs: 10000,
-  heartbeatIntervalMs: 60000,
-  syncTimeoutMs: 120000,
+  reconnectDelayMs: DEFAULT_SETTINGS.reconnectDelayMs,
+  heartbeatIntervalMs: DEFAULT_SETTINGS.heartbeatIntervalMs,
+  syncTimeoutMs: DEFAULT_SETTINGS.syncTimeoutMs,
   connectTimeoutMs: 20000,
 };
 
@@ -38,6 +39,7 @@ export class StompClient {
   private messageHandler: MessageHandler | null = null;
   private connectionHandler: ConnectionHandler | null = null;
   private pendingRequests: Map<string, PendingRequest> = new Map();
+  private cancelPendingConnect: ((reason: string) => void) | null = null;
   private readonly options: StompClientOptions;
 
   private serverUrl: string = '';
@@ -56,15 +58,29 @@ export class StompClient {
     this.connectionHandler = handler;
   }
 
+  isActiveFor(serverUrl: string, token: string, deviceId: string): boolean {
+    return (
+      Boolean(this.client?.active) &&
+      this.serverUrl === serverUrl &&
+      this.token === token &&
+      this.deviceId === deviceId
+    );
+  }
+
   async connect(serverUrl: string, token: string, deviceId: string): Promise<void> {
     // One live Client at a time. Without this, every connect() while the server was
     // unreachable leaked a previous Client whose reconnectDelay kept it retrying
     // forever — when the server came back, N sockets all subscribed and every
     // broadcast was processed N times.
-    if (this.client) {
-      void this.client.deactivate();
-      this.client = null;
-      this.subscriptions = [];
+    this.teardownClient('Reconnecting');
+
+    try {
+      const parsed = new URL(serverUrl);
+      if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') {
+        throw new Error(`Unsupported WebSocket protocol: ${parsed.protocol}`);
+      }
+    } catch (e) {
+      return Promise.reject(e instanceof Error ? e : new Error(String(e)));
     }
 
     this.serverUrl = serverUrl;
@@ -82,71 +98,123 @@ export class StompClient {
       const connectTimer = window.setTimeout(() => {
         if (settled) return;
         settled = true;
+        this.cancelPendingConnect = null;
+        if (this.client === client && !client.connected) {
+          this.connectionHandler?.('disconnected');
+        }
         reject(new Error(`Connect timeout after ${this.options.connectTimeoutMs}ms`));
       }, this.options.connectTimeoutMs);
 
-      this.client = new Client({
+      this.cancelPendingConnect = (reason: string) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(connectTimer);
+        this.cancelPendingConnect = null;
+        reject(new Error(reason));
+      };
+
+      const client = new Client({
         brokerURL: serverUrl,
         connectHeaders: {
           'X-Auth-Token': token,
           'X-Device-Id': deviceId,
         },
 
-        webSocketFactory: () => new WebSocket(serverUrl),
+        webSocketFactory: () => {
+          try {
+            return new WebSocket(serverUrl);
+          } catch (e) {
+            const error = e instanceof Error ? e : new Error(String(e));
+            console.error('[CipherSync] WebSocket creation failed:', error);
+            if (this.client === client) {
+              this.client = null;
+              this.subscriptions = [];
+              void client.deactivate({ force: true });
+              this.connectionHandler?.('error');
+              this.connectionHandler?.('disconnected');
+              if (!settled) {
+                settled = true;
+                window.clearTimeout(connectTimer);
+                this.cancelPendingConnect = null;
+                reject(error);
+              }
+            }
+            throw error;
+          }
+        },
 
         reconnectDelay: this.options.reconnectDelayMs,
+        connectionTimeout: this.options.connectTimeoutMs,
         heartbeatIncoming: this.options.heartbeatIntervalMs,
         heartbeatOutgoing: this.options.heartbeatIntervalMs,
+        // Drop half-open mobile sockets immediately when heartbeats stop arriving
+        // instead of waiting for the OS TCP timeout.
+        discardWebsocketOnCommFailure: true,
 
         onConnect: () => {
+          if (this.client !== client) return;
           // Fires on the FIRST connect and on every silent stompjs auto-reconnect;
           // subscriptions died with the old socket, so they are re-created each time.
           this.subscriptions = [];
-          this.setupSubscriptions();
+          this.setupSubscriptions(client, deviceId);
           this.connectionHandler?.('connected');
           if (!settled) {
             settled = true;
             window.clearTimeout(connectTimer);
+            this.cancelPendingConnect = null;
             resolve();
           }
         },
 
         onStompError: (frame) => {
+          if (this.client !== client) return;
+          const message = frame.headers['message'] || 'STOMP connection error';
           console.error('[CipherSync] STOMP error:', frame.headers['message']);
+          this.rejectPendingRequests(message);
           this.connectionHandler?.('error');
           if (!settled) {
             settled = true;
             window.clearTimeout(connectTimer);
-            reject(new Error(frame.headers['message'] || 'STOMP connection error'));
+            this.cancelPendingConnect = null;
+            reject(new Error(message));
           }
         },
 
         onWebSocketError: (event) => {
+          if (this.client !== client) return;
           console.error('[CipherSync] WebSocket error:', event);
           this.connectionHandler?.('error');
         },
 
         onDisconnect: () => {
+          if (this.client !== client) return;
+          this.subscriptions = [];
+          this.rejectPendingRequests('Disconnected');
           this.connectionHandler?.('disconnected');
         },
 
         onWebSocketClose: () => {
+          if (this.client !== client) return;
+          this.subscriptions = [];
+          this.rejectPendingRequests('Connection closed');
           this.connectionHandler?.('disconnected');
         },
       });
 
-      this.client.activate();
+      this.client = client;
+      client.activate();
     });
   }
 
-  private setupSubscriptions(): void {
-    if (!this.client || !this.client.connected) return;
+  private setupSubscriptions(client: Client | null = this.client, deviceId: string = this.deviceId): void {
+    if (!client || !client.connected) return;
 
-    const broadcastSub = this.client.subscribe('/topic/sync', (message: IMessage) => {
+    const broadcastSub = client.subscribe('/topic/sync', (message: IMessage) => {
+      if (this.client !== client) return;
       try {
         const data = JSON.parse(message.body) as ServerMessage;
 
-        if ('deviceId' in data && data.deviceId === this.deviceId) {
+        if ('deviceId' in data && data.deviceId === deviceId) {
           return;
         }
 
@@ -157,7 +225,8 @@ export class StompClient {
     });
     this.subscriptions.push(broadcastSub);
 
-    const syncSub = this.client.subscribe('/user/queue/sync', (message: IMessage) => {
+    const syncSub = client.subscribe('/user/queue/sync', (message: IMessage) => {
+      if (this.client !== client) return;
       console.debug('[CipherSync] Received sync response message');
       try {
         const data = JSON.parse(message.body) as SyncResponse;
@@ -180,16 +249,35 @@ export class StompClient {
 
   }
 
-  disconnect(): void {
+  private rejectPendingRequests(reason: string): void {
     for (const [requestId, pending] of this.pendingRequests) {
       window.clearTimeout(pending.timeout);
-      pending.reject(new Error('Disconnected'));
-      console.debug(`[CipherSync] Cancelled pending request ${requestId} due to disconnect`);
+      pending.reject(new Error(reason));
+      console.debug(`[CipherSync] Cancelled pending request ${requestId}: ${reason}`);
     }
     this.pendingRequests.clear();
+  }
 
-    this.subscriptions.forEach(sub => sub.unsubscribe());
+  private teardownClient(reason: string): void {
+    if (this.cancelPendingConnect) {
+      const cancel = this.cancelPendingConnect;
+      this.cancelPendingConnect = null;
+      cancel(reason);
+    }
+
+    this.rejectPendingRequests(reason);
+
+    const subs = this.subscriptions;
     this.subscriptions = [];
+    if (this.client?.connected) {
+      for (const sub of subs) {
+        try {
+          sub.unsubscribe();
+        } catch (e) {
+          console.debug('[CipherSync] Unsubscribe skipped:', e);
+        }
+      }
+    }
 
     if (this.client) {
       const dying = this.client;
@@ -203,9 +291,13 @@ export class StompClient {
       dying.onStompError = () => {};
       dying.onWebSocketError = () => {};
       dying.onWebSocketClose = () => {};
-      void dying.deactivate();
+      // Force-close instead of waiting for a DISCONNECT RECEIPT on a half-open mobile socket.
+      void dying.deactivate({ force: true });
     }
+  }
 
+  disconnect(): void {
+    this.teardownClient('Disconnected');
     this.connectionHandler?.('disconnected');
   }
 
@@ -229,14 +321,21 @@ export class StompClient {
 
       this.pendingRequests.set(requestId, { resolve, reject, timeout });
 
-      this.client!.publish({
-        destination: '/app/sync.request',
-        body: JSON.stringify({
-          requestId,
-          lastSeq,
-          deviceId: this.deviceId,
-        }),
-      });
+      try {
+        this.client!.publish({
+          destination: '/app/sync.request',
+          body: JSON.stringify({
+            requestId,
+            lastSeq,
+            deviceId: this.deviceId,
+          }),
+        });
+      } catch (e) {
+        window.clearTimeout(timeout);
+        this.pendingRequests.delete(requestId);
+        reject(e instanceof Error ? e : new Error(String(e)));
+        return;
+      }
 
       console.debug(`[CipherSync] Sent sync request ${requestId} (lastSeq=${lastSeq})`);
     });

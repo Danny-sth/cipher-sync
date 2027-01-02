@@ -1,6 +1,7 @@
 package com.vaultsync.config;
 
 import com.vaultsync.util.TokenValidator;
+import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -44,8 +45,20 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Value("${vault-sync.ws-message-size-bytes:16777216}")
     private int wsMessageSizeBytes;
 
+    /**
+     * Default STOMP heartbeat interval (both directions). Kept short enough for mobile
+     * NAT/Wi-Fi gateways that silently drop idle TCP connections after ~30–60s.
+     */
+    static final long DEFAULT_WS_HEARTBEAT_MS = 15_000L;
+
     @Value("${vault-sync.ws-session-idle-timeout-ms:600000}")
     private long wsSessionIdleTimeoutMs;
+
+    @Value("${vault-sync.ws-heartbeat-outgoing-ms:${vault-sync.ws-heartbeat-ms:15000}}")
+    private long wsHeartbeatOutgoingMs = DEFAULT_WS_HEARTBEAT_MS;
+
+    @Value("${vault-sync.ws-heartbeat-incoming-ms:${vault-sync.ws-heartbeat-ms:15000}}")
+    private long wsHeartbeatIncomingMs = DEFAULT_WS_HEARTBEAT_MS;
 
     /**
      * Configure native WebSocket container buffer sizes.
@@ -63,19 +76,46 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Value("${vault-sync.token}")
     private String authToken;
 
-    @Bean
-    public TaskScheduler heartbeatScheduler() {
-        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
-        scheduler.setPoolSize(1);
-        scheduler.setThreadNamePrefix("ws-heartbeat-");
-        scheduler.initialize();
-        return scheduler;
+    /**
+     * Dedicated scheduler for STOMP broker heartbeats. Intentionally NOT exposed as a
+     * Spring {@link TaskScheduler} bean so {@code @EnableScheduling} tasks (such as the
+     * full-vault {@code SyncService.reconcile()} walk) cannot share this pool and starve
+     * WebSocket heartbeats.
+     */
+    private ThreadPoolTaskScheduler heartbeatScheduler;
+
+    synchronized TaskScheduler heartbeatScheduler() {
+        if (heartbeatScheduler == null) {
+            ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+            scheduler.setPoolSize(2);
+            scheduler.setThreadNamePrefix("ws-heartbeat-");
+            scheduler.initialize();
+            heartbeatScheduler = scheduler;
+        }
+        return heartbeatScheduler;
+    }
+
+    @PreDestroy
+    synchronized void shutdownHeartbeatScheduler() {
+        if (heartbeatScheduler != null) {
+            heartbeatScheduler.shutdown();
+            heartbeatScheduler = null;
+        }
+    }
+
+    long[] heartbeatValue() {
+        if (wsHeartbeatOutgoingMs < 0 || wsHeartbeatIncomingMs < 0) {
+            throw new IllegalArgumentException(
+                    "STOMP heartbeat intervals must be non-negative: outgoing="
+                            + wsHeartbeatOutgoingMs + ", incoming=" + wsHeartbeatIncomingMs);
+        }
+        return new long[] {wsHeartbeatOutgoingMs, wsHeartbeatIncomingMs};
     }
 
     @Override
     public void configureMessageBroker(MessageBrokerRegistry config) {
         config.enableSimpleBroker("/topic", "/queue")
-              .setHeartbeatValue(new long[] {60000, 60000})
+              .setHeartbeatValue(heartbeatValue())
               .setTaskScheduler(heartbeatScheduler());
         config.setApplicationDestinationPrefixes("/app");
         config.setUserDestinationPrefix("/user");

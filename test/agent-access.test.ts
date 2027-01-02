@@ -86,6 +86,51 @@ describe('AI access', () => {
     expect(warnings).toEqual(['AI access was turned off on another device.']);
   });
 
+  it('deduplicates concurrent onConnected calls during mobile reconnect flaps', async () => {
+    settings.agentAccess = true;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    requestUrl.mockImplementation(async (request: { method: string; url: string; body?: ArrayBuffer }) => {
+      sent.push({ method: request.method, url: request.url, body: request.body && Buffer.from(request.body).toString('hex') });
+      await gate;
+      return { status: 409 };
+    });
+
+    const a = access();
+    const p1 = a.onConnected();
+    const p2 = a.onConnected();
+    const p3 = a.onConnected();
+    release();
+    await Promise.all([p1, p2, p3]);
+
+    expect(sent).toHaveLength(1);
+    expect(warnings).toEqual(['AI access was turned off on another device.']);
+    expect(settings.agentAccess).toBe(false);
+  });
+
+  it('ignores a stale 409 from onConnected after local turnOff or turnOn', async () => {
+    settings.agentAccess = true;
+    let releaseConnect!: () => void;
+    const connectGate = new Promise<void>((resolve) => { releaseConnect = resolve; });
+    requestUrl.mockImplementation(async (request: { method: string; url: string }) => {
+      sent.push({ method: request.method, url: request.url });
+      if (request.method === 'PUT' && !request.url.includes('enable=true')) {
+        await connectGate;
+        return { status: 409 };
+      }
+      return { status: 200, json: { token: 'mcp-token' } };
+    });
+
+    const a = access();
+    const pendingConnect = a.onConnected();
+    await a.turnOn();
+    releaseConnect();
+    await pendingConnect;
+
+    expect(settings.agentAccess).toBe(true);
+    expect(warnings).toEqual([]);
+  });
+
   it.each([[403, 'passphrase or the salt'], [404, '4.0.0 or newer'], [500, 'answered 500']])('stays off when the server answers %i', async (status, told) => {
     serverAnswers(status);
     await expect(access().turnOn()).rejects.toThrow(told);

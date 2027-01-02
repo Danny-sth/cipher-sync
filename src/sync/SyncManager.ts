@@ -57,6 +57,13 @@ export class SyncManager {
   private readonly remoteWrites = new Set<string>();
   private isSyncing = false;
   private connectionState: ConnectionState = 'disconnected';
+  private reportedConnected = false;
+  private lastConnectedAt = 0;
+  private pendingCatchUp = false;
+  private disconnectRequested = false;
+  private connectEpoch = 0;
+  private pendingOpsRunning: Promise<void> | null = null;
+  private pendingOpsRerun = false;
   /**
    * Lowest server seq whose download failed this session. lastSeq must never advance
    * past it — otherwise the failed file falls out of every future delta and this device
@@ -200,23 +207,39 @@ export class SyncManager {
   /** True from a failed connection the user was told about until the next successful one. */
   private unreachableReported = false;
 
+  private isConnectedOrConnecting(): boolean {
+    return this.connectionState === 'connected' || this.connectionState === 'connecting';
+  }
+
   /**
    * Connects to the server. An attempt the plugin makes by itself reports an unreachable
    * server once and then keeps trying in silence; an attempt the user asked for always reports.
    */
   async connect(byUser = false): Promise<void> {
-    if (this.connectionState === 'connected' || this.connectionState === 'connecting') {
+    if (this.destroyed) {
       return;
     }
+    if (this.isConnectedOrConnecting()) {
+      return;
+    }
+    const epoch = ++this.connectEpoch;
     if (this.cipherConfig !== this.currentCipherConfig()) {
       await this.initCipher(true);
     } else if (this.cipherMissing && byUser) {
       await this.initCipher(true);
     }
+    if (this.destroyed || epoch !== this.connectEpoch || this.isConnectedOrConnecting()) {
+      return;
+    }
     if (this.cipherMissing) {
+      this.stompClient.disconnect();
+      return;
+    }
+    if (!byUser && this.stompClient.isActiveFor(this.settings.serverUrl, this.settings.token, this.settings.deviceId)) {
       return;
     }
 
+    this.disconnectRequested = false;
     try {
       await this.stompClient.connect(
         this.settings.serverUrl,
@@ -226,6 +249,9 @@ export class SyncManager {
       // Catch-up (incremental sync + pending ops) runs from handleConnectionChange,
       // which also covers silent stompjs auto-reconnects — one recovery path.
     } catch (e) {
+      if (this.destroyed || this.disconnectRequested || epoch !== this.connectEpoch) {
+        return;
+      }
       console.error('[CipherSync] Connection failed:', e);
       if (byUser || !this.unreachableReported) {
         this.status.error('Cannot reach the server. Retrying in the background.');
@@ -235,6 +261,9 @@ export class SyncManager {
   }
 
   disconnect(): void {
+    this.connectEpoch++;
+    this.disconnectRequested = true;
+    this.pendingCatchUp = false;
     this.stompClient.disconnect();
   }
 
@@ -375,25 +404,48 @@ export class SyncManager {
    *  plugin reload, in-flight timer) must become a no-op — the IndexedDB is closed. */
   private destroyed = false;
 
+  async catchUpOnResume(cooldownMs = 1500): Promise<void> {
+    if (this.destroyed || !this.isConnected() || this.isSyncing) return;
+    if (Date.now() - this.lastConnectedAt < cooldownMs) return;
+    await this.runCatchUp();
+  }
+
+  private runCatchUp(): Promise<void> {
+    return this.requestIncrementalSync()
+      .then(() => {
+        if (!this.destroyed && this.isConnected()) {
+          return this.processPendingOperations();
+        }
+      })
+      .catch((e) => console.error('[CipherSync] Post-connect catch-up failed:', e));
+  }
+
   private handleConnectionChange(state: ConnectionState): void {
     if (this.destroyed) return;
-    const wasConnected = this.connectionState === 'connected';
     this.connectionState = state;
 
     if (state === 'connected') {
       console.debug('[CipherSync] Connected');
       this.unreachableReported = false;
-      this.onConnectionChange?.(true);
-      // Catch up on everything missed while offline — this fires on the FIRST connect
-      // and on every silent stompjs auto-reconnect. Without it, broadcasts dropped
-      // during an outage were simply never applied until an app restart.
-      if (!wasConnected) {
-        void this.requestIncrementalSync()
-          .then(() => this.processPendingOperations())
-          .catch((e) => console.error('[CipherSync] Post-connect catch-up failed:', e));
+      if (!this.reportedConnected) {
+        this.reportedConnected = true;
+        this.lastConnectedAt = Date.now();
+        this.onConnectionChange?.(true);
+        // Catch up on everything missed while offline — this fires on the FIRST connect
+        // and on every silent stompjs auto-reconnect. Without it, broadcasts dropped
+        // during an outage were simply never applied until an app restart.
+        if (this.isSyncing) {
+          this.pendingCatchUp = true;
+        } else {
+          this.pendingCatchUp = false;
+          void this.runCatchUp();
+        }
       }
-    } else if (state === 'disconnected') {
-      this.onConnectionChange?.(false);
+    } else if (state === 'disconnected' || state === 'error') {
+      if (this.reportedConnected) {
+        this.reportedConnected = false;
+        this.onConnectionChange?.(false);
+      }
     }
   }
 
@@ -424,6 +476,7 @@ export class SyncManager {
   }
 
   private async handleServerMessage(message: ServerMessage): Promise<void> {
+    if (this.destroyed) return;
     switch (message.type) {
       case 'file_changed':
         await this.handleRemoteFileChange(message);
@@ -435,6 +488,7 @@ export class SyncManager {
   }
 
   private async handleRemoteFileChange(msg: FileChangedMessage): Promise<void> {
+    if (this.destroyed) return;
     // Server paths are encrypted; decrypt to the real vault path. A path that won't
     // decrypt is from a non-encrypting writer (duq plaintext) — record seq and skip.
     const path = this.toRealPath(msg.path);
@@ -461,6 +515,7 @@ export class SyncManager {
   }
 
   private async handleRemoteFileDelete(msg: FileDeletedMessage): Promise<void> {
+    if (this.destroyed) return;
     const path = this.toRealPath(msg.path);
     if (path === null || !SyncFilter.shouldSync(path)) {
       await this.advanceLastSeq(msg.seq);
@@ -809,6 +864,10 @@ export class SyncManager {
       this.isSyncing = false;
       this.massDeletionAccepted = false;
       this.refusedAccepted = false;
+      if (this.pendingCatchUp && !this.destroyed && this.isConnected()) {
+        this.pendingCatchUp = false;
+        void this.runCatchUp();
+      }
     }
   }
 
@@ -885,9 +944,20 @@ export class SyncManager {
       if (stampLegacy) await this.localState.setLegacyStamped();
       this.report(counts);
     } catch (e) {
-      this.reportFailure(e);
+      if (this.destroyed) {
+        this.status.dismiss();
+      } else if (!this.isConnected() || this.pendingCatchUp) {
+        console.warn('[CipherSync] Incremental sync interrupted by reconnect/disconnect:', e);
+        this.status.dismiss();
+      } else {
+        this.reportFailure(e);
+      }
     } finally {
       this.isSyncing = false;
+      if (this.pendingCatchUp && !this.destroyed && this.isConnected()) {
+        this.pendingCatchUp = false;
+        void this.runCatchUp();
+      }
     }
   }
 
@@ -1413,23 +1483,54 @@ export class SyncManager {
   private static readonly PENDING_OP_MAX_RETRIES = 20;
 
   private async processPendingOperations(): Promise<void> {
-    if (this.destroyed) return;
+    if (this.destroyed || !this.isConnected()) return;
+    if (this.pendingOpsRunning) {
+      this.pendingOpsRerun = true;
+      await this.pendingOpsRunning;
+      return;
+    }
+
+    const run = (async () => {
+      do {
+        this.pendingOpsRerun = false;
+        await this.drainPendingOperations();
+      } while (this.pendingOpsRerun && !this.destroyed && this.isConnected());
+    })();
+
+    this.pendingOpsRunning = run;
+    try {
+      await run;
+    } finally {
+      if (this.pendingOpsRunning === run) this.pendingOpsRunning = null;
+    }
+  }
+
+  private async drainPendingOperations(): Promise<void> {
+    if (this.destroyed || !this.isConnected()) return;
     const operations = await this.localState.getPendingOperations();
     if (operations.length === 0) return;
 
     for (const op of operations) {
+      if (this.destroyed || !this.isConnected()) return;
       try {
-        if (op.type === 'upload') {
-          // Core variant THROWS on transport failure (the wrapper would silently
-          // re-queue and this loop would then wrongly remove the op). It handles both
-          // vault-indexed files and adapter-only paths (.obsidian/*, hidden files) —
-          // an offline config edit is a valid pending upload without being a TFile.
-          await this.uploadByPathCore(op.path);
-        } else if (op.type === 'delete') {
-          await this.deleteFileCore(op.path);
-        }
-        await this.localState.removePendingOperation(op.id);
+        await this.inTurn(op.path, async () => {
+          if (this.destroyed || !this.isConnected()) return;
+          if (op.type === 'upload') {
+            // Leave the op queued while an overlapping remote write holds the path;
+            // uploadByPathCore returns silently in that case and must not drop it.
+            if (this.remoteWrites.has(op.path)) return;
+            // Core variant THROWS on transport failure (the wrapper would silently
+            // re-queue and this loop would then wrongly remove the op). It handles both
+            // vault-indexed files and adapter-only paths (.obsidian/*, hidden files) —
+            // an offline config edit is a valid pending upload without being a TFile.
+            await this.uploadByPathCore(op.path);
+          } else if (op.type === 'delete') {
+            await this.deleteFileCore(op.path);
+          }
+          await this.localState.removePendingOperation(op.id);
+        });
       } catch (e) {
+        if (this.destroyed || !this.isConnected()) return;
         console.error(`[CipherSync] Failed to process pending op:`, op, e);
         op.retries = (op.retries ?? 0) + 1;
         if (op.retries >= SyncManager.PENDING_OP_MAX_RETRIES) {
@@ -1505,9 +1606,10 @@ export class SyncManager {
     // A failure of the previous request is its caller's to handle; this one runs either way.
     const run = previous.catch(() => undefined).then(task);
     this.inFlight.set(path, run);
-    void run.finally(() => {
+    const cleanup = () => {
       if (this.inFlight.get(path) === run) this.inFlight.delete(path);
-    });
+    };
+    void run.then(cleanup, cleanup);
     return run;
   }
 
@@ -1630,6 +1732,9 @@ export class SyncManager {
 
   destroy(): void {
     this.destroyed = true;
+    this.connectEpoch++;
+    this.pendingCatchUp = false;
+    this.pendingOpsRerun = false;
     this.fileWatcher.stop();
 
     for (const timeout of this.pendingChanges.values()) {
