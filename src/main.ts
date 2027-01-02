@@ -20,9 +20,14 @@ export default class CipherSyncPlugin extends Plugin {
   syncManager: SyncManager | null = null;
   agentAccess: AgentAccess | null = null;
   private statusBarItem: HTMLElement | null = null;
+  private autoConnectTimer: number | null = null;
+  private visibilityTimer: number | null = null;
+  private unloaded = false;
 
   async onload(): Promise<void> {
+    this.unloaded = false;
     await this.loadSettings();
+    if (this.unloaded) return;
     this.addSettingTab(new CipherSyncSettingTab(this.app, this));
 
     this.statusBarItem = this.addStatusBarItem();
@@ -70,6 +75,10 @@ export default class CipherSyncPlugin extends Plugin {
       this.agentAccess?.onConnected().catch((e) => console.error('[CipherSync] The server did not take the key for AI access:', e));
     };
     await this.syncManager.init();
+    if (this.unloaded) {
+      this.syncManager.destroy();
+      return;
+    }
 
     this.registerEvent(
       this.app.vault.on('create', (file) => {
@@ -93,23 +102,15 @@ export default class CipherSyncPlugin extends Plugin {
     );
 
     if (this.settings.autoConnect && this.settings.token) {
-      // Registered so that disabling the plugin within the delay cancels the timer
-      // instead of connecting a destroyed SyncManager.
-      this.registerInterval(window.setTimeout(() => void this.connect(), AUTO_CONNECT_DELAY_MS));
+      this.autoConnectTimer = window.setTimeout(() => {
+        this.autoConnectTimer = null;
+        void this.connect();
+      }, AUTO_CONNECT_DELAY_MS);
     }
 
     // Mobile operating systems suspend the socket in the background: catch up as soon
     // as the app is visible again.
-    this.registerDomEvent(activeDocument, 'visibilitychange', () => {
-      if (activeDocument.visibilityState !== 'visible' || !this.settings.autoConnect) return;
-      this.registerInterval(window.setTimeout(() => {
-        if (this.syncManager?.isConnected()) {
-          void this.syncManager.requestIncrementalSync();
-        } else {
-          void this.connect();
-        }
-      }, VISIBILITY_RECONNECT_DELAY_MS));
-    });
+    this.registerDomEvent(activeDocument, 'visibilitychange', () => this.handleVisibilityChange());
 
     this.registerInterval(
       window.setInterval(() => {
@@ -120,12 +121,46 @@ export default class CipherSyncPlugin extends Plugin {
     );
   }
 
+  private handleVisibilityChange(): void {
+    if (this.visibilityTimer !== null) {
+      window.clearTimeout(this.visibilityTimer);
+      this.visibilityTimer = null;
+    }
+    if (activeDocument.visibilityState !== 'visible' || !this.settings.autoConnect) return;
+    this.visibilityTimer = window.setTimeout(() => {
+      this.visibilityTimer = null;
+      if (!this.settings.autoConnect) return;
+      if (this.syncManager?.isConnected()) {
+        void this.syncManager.catchUpOnResume();
+      } else {
+        void this.connect();
+      }
+    }, VISIBILITY_RECONNECT_DELAY_MS);
+  }
+
+  private clearPendingTimers(): void {
+    if (this.autoConnectTimer !== null) {
+      window.clearTimeout(this.autoConnectTimer);
+      this.autoConnectTimer = null;
+    }
+    if (this.visibilityTimer !== null) {
+      window.clearTimeout(this.visibilityTimer);
+      this.visibilityTimer = null;
+    }
+  }
+
   onunload(): void {
+    this.unloaded = true;
+    this.clearPendingTimers();
     this.syncManager?.destroy();
   }
 
   /** Connects to the server. `byUser` is true when the user asked for it, false when the plugin tries by itself. */
   async connect(byUser = false): Promise<void> {
+    if (this.autoConnectTimer !== null) {
+      window.clearTimeout(this.autoConnectTimer);
+      this.autoConnectTimer = null;
+    }
     if (!this.settings.token) {
       if (byUser) new BrandNotice(BRAND, 'warning', 'Set the server token in the plugin settings first.');
       return;
@@ -134,6 +169,7 @@ export default class CipherSyncPlugin extends Plugin {
   }
 
   disconnect(): void {
+    this.clearPendingTimers();
     this.syncManager?.disconnect();
     this.updateStatusBar(false);
     new BrandNotice(BRAND, 'info', 'Disconnected.');

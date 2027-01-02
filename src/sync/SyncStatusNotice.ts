@@ -40,6 +40,11 @@ export class SyncStatusNotice {
     this.notice = null;
   }
 
+  dismiss(): void {
+    this.notice?.hide();
+    this.notice = null;
+  }
+
   private show(kind: 'progress' | 'success' | 'warning' | 'error', message: string): void {
     if (this.notice) this.notice.update(kind, message);
     else this.notice = new BrandNotice(BRAND, kind, message);

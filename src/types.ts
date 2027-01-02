@@ -127,7 +127,7 @@ export const DEFAULT_SETTINGS: CipherSyncSettings = {
   syncPluginCode: false,
   debounceMs: 500,
   reconnectDelayMs: 5000,
-  heartbeatIntervalMs: 10000,
+  heartbeatIntervalMs: 15000,
   syncTimeoutMs: 120000,
   retryAttempts: 3,
   encryptionEnabled: true,

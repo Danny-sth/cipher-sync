@@ -80,6 +80,9 @@ const REFUSED: Readonly<Record<Extract<AgentAccessAnswer, { refused: string }>['
 
 /** AI access of this device: turns it on and off, and brings the server the key after a restart. */
 export class AgentAccess {
+  private inFlightConnect: Promise<void> | null = null;
+  private epoch = 0;
+
   constructor(private readonly host: Host, private readonly api: SyncApiClient) {}
 
   /**
@@ -89,6 +92,7 @@ export class AgentAccess {
    * @throws with a message for the user when access cannot be opened
    */
   async turnOn(): Promise<string> {
+    this.epoch++;
     const { settings } = this.host;
     const cipher = this.host.cipher();
     const reason = obstacle(settings);
@@ -102,16 +106,28 @@ export class AgentAccess {
 
   /** Makes the server forget the key. When it cannot be reached, access stays on, here and there. */
   async turnOff(): Promise<void> {
+    this.epoch++;
     await this.api.closeAgentAccess();
     await this.remember(false);
   }
 
   /** The server may have been restarted since: it holds the key in memory only. */
-  async onConnected(): Promise<void> {
+  onConnected(): Promise<void> {
+    if (this.inFlightConnect) return this.inFlightConnect;
+    const task = this.pushKeyOnConnect().finally(() => {
+      if (this.inFlightConnect === task) this.inFlightConnect = null;
+    });
+    this.inFlightConnect = task;
+    return task;
+  }
+
+  private async pushKeyOnConnect(): Promise<void> {
+    const epoch = this.epoch;
     const { settings } = this.host;
     const cipher = this.host.cipher();
     if (!settings.agentAccess || cipher === null || obstacle(settings) !== null) return;
     const answer = await giveKey(this.api, cipher, false);
+    if (epoch !== this.epoch) return;
     if (!('refused' in answer)) return;
     if (answer.refused === 'turned-off') await this.remember(false);
     this.host.warn(REFUSED[answer.refused]);
